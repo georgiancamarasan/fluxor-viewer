@@ -1,13 +1,14 @@
 # Stories
 
-Stories live as issues in Gitea: <http://git.server.rsp:32770/georgian/fluxor-viewer/issues>. The issue title starts with the story ID (e.g. `MW-2: …`). Vocabulary follows [GLOSSARY.md](../../GLOSSARY.md); design in [architecture.md](../architecture.md).
+Stories live as issues in Forgejo: <https://repos.server.rsp/georgian/fluxor-viewer/issues>. The issue title starts with the story ID, whose prefix names the epic (e.g. `MW-2: …`). Vocabulary follows [GLOSSARY.md](../../GLOSSARY.md); design in [architecture.md](../architecture.md).
 
-- **Epics** are labels: `epic/packaging` (PK), `epic/middleware` (MW), `epic/ingest` (IN), `epic/viewer-ui` (UI).
-- **Build order** is the milestones, worked in sequence: 1 · Skeleton → 2 · End-to-end slice → 3 · Inspection → 4 · Hardening → 5 · Ship. [Milestones](http://git.server.rsp:32770/georgian/fluxor-viewer/milestones) show progress.
+- **Epics** are the ID prefixes: PK (packaging), MW (middleware), IN (ingest), UI (viewer UI).
 - **Acceptance criteria** are the checklist in each issue. Close the issue when it's done, with a comment naming the commit.
 
+Stories up to UI-13 were tracked in a Gitea instance that no longer exists; git history still names them.
+
 ```sh
-tea issues ls                                  # open stories
-tea issues ls -m "2 · End-to-end slice"         
-tea issues ls --state closed                   # done
+fj -H repos.server.rsp issue search -r georgian/fluxor-viewer                  # open stories
+fj -H repos.server.rsp issue search -r georgian/fluxor-viewer --state closed   # done
+fj -H repos.server.rsp issue view 1                                            # one story, by issue number
 ```
