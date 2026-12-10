@@ -1,4 +1,4 @@
-@* The Viewer's one page: toolbar, Action list and the State and Diff tabs for the selected Session, kept up to date from the registry. *@
+@* The Viewer's one page: toolbar, a resizable Action list and the State and Diff tabs for the selected Session, kept up to date from the registry. *@
 @page "/"
 @implements IAsyncDisposable
 @inject SessionRegistry Registry
@@ -29,7 +29,7 @@
     else
     {
         <main class="flex min-h-0 flex-1">
-            <section class="flex min-h-0 w-96 shrink-0 flex-col border-r border-zinc-200 dark:border-zinc-800">
+            <section class="action-list-column relative flex min-h-0 shrink-0 flex-col border-r border-zinc-200 dark:border-zinc-800">
                 @if (selection.Selected is null)
                 {
                     <div class="pane"><PickASession /></div>
@@ -39,6 +39,9 @@
                     <ActionListPane List="actions" HasFeature="features.Selected is not null" SelectedChanged="StateHasChanged"
                                     DiscardedBeyond="SelectedSession?.DiscardedBeyond" />
                 }
+                @* UI-14: dragging and the double-click reset happen in Home.razor.js, without a round trip per move. *@
+                <div class="action-list-resizer" role="separator" aria-orientation="vertical" aria-label="Resize the Action list"
+                     title="Drag to resize · double-click to reset" data-test="action-list-resizer"></div>
             </section>
             <section class="flex min-h-0 min-w-0 flex-1 flex-col">
                 @if (selection.Selected is null)
@@ -100,15 +103,29 @@
         Registry.Changed += OnChanged;
     }
 
-    // UI-13: the browser's stored Feature picks can only be read once the page is rendered.
+    // UI-13, UI-14: the browser's stored Feature picks and Action list width can only be read once the page is rendered.
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (!firstRender)
             return;
+        await StartActionListResizingAsync();
         features.Restore(await LoadFeaturePicksAsync());
         picksLoaded = true;
         UpdateSelectedSession();
         StateHasChanged();
+    }
+
+    // Applied before the Action list first shows, so it never jumps from the default width to the stored one.
+    private async Task StartActionListResizingAsync()
+    {
+        try
+        {
+            await module.InvokeVoidAsync("startActionListResizing");
+        }
+        catch (Exception e) when (e is JSException or TaskCanceledException or JSDisconnectedException)
+        {
+            // The Action list keeps its default width.
+        }
     }
 
     // Without the stored picks the tab still keeps its own picks in memory, as before UI-13.
