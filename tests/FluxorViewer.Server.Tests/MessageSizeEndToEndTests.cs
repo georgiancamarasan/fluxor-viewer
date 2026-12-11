@@ -52,8 +52,8 @@ public class MessageSizeEndToEndTests(Viewer viewer) : IClassFixture<Viewer>
 
         provider.GetRequiredService<IDispatcher>().Dispatch(new FillAction(4_000_000)); // ["a","a",…]: half of it quotes
 
-        await Wait.Until(() => viewer.Registry.Find(sessionId)!.Actions.Any(a => a.ActionType == typeof(FillAction).FullName));
-        var fill = viewer.Registry.Find(sessionId)!.Actions.Single(a => a.ActionType == typeof(FillAction).FullName);
+        await Wait.Until(() => viewer.Session(sessionId).Actions.Any(a => a.ActionType == typeof(FillAction).FullName));
+        var fill = viewer.Session(sessionId).Actions.Single(a => a.ActionType == typeof(FillAction).FullName);
         Assert.Equal(16_000_011, fill.After["List"].StateJson.Length); // {"Items":[ + 4,000,000 × "a" and commas + ]}
     }
 

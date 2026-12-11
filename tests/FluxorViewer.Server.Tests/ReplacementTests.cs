@@ -31,7 +31,6 @@ public class ReplacementTests
         var newest = Start("new");
 
         Assert.Equal(newest, Held);
-        Assert.Null(registry.Find(old));
     }
 
     [Fact]
@@ -44,7 +43,6 @@ public class ReplacementTests
 
         Assert.Equal(newest, Held);
         Assert.Equal("Admin", registry.GetSession()!.AppName);
-        Assert.Null(registry.Find(old));
     }
 
     [Fact]
@@ -74,7 +72,7 @@ public class ReplacementTests
     }
 
     [Fact]
-    public void A_replaced_Session_reconnecting_with_a_Snapshot_is_discarded_and_the_Viewer_does_not_switch_back()
+    public void A_replaced_Session_reconnecting_with_a_Snapshot_is_discarded_and_not_held_again()
     {
         var old = Start("old");
         var newest = Start("new");
@@ -83,7 +81,6 @@ public class ReplacementTests
         registry.SnapshotReceived("old-again", SnapshotAfter(old, 3));
 
         Assert.Equal(newest, Held);
-        Assert.Null(registry.Find(old));
     }
 
     [Fact]

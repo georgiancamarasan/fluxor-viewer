@@ -25,7 +25,7 @@ public class HistoryTests(Viewer viewer) : IClassFixture<Viewer>
         return (connection, snapshot.SessionId);
     }
 
-    private List<ActionEntry> Actions(Guid sessionId) => viewer.Registry.Find(sessionId)!.Actions.ToList();
+    private List<ActionEntry> Actions(Guid sessionId) => viewer.Session(sessionId).Actions.ToList();
 
     [Fact]
     public async Task The_first_Action_starts_from_the_Snapshot_and_replaces_only_its_Changed_Features()
@@ -99,7 +99,7 @@ public class HistoryTests(Viewer viewer) : IClassFixture<Viewer>
         var entries = Actions(sessionId);
         Assert.False(entries[0].Before.ContainsKey("Cart"));
         Assert.Equal("""{"Items":[]}""", entries[1].After["Cart"].StateJson);
-        Assert.Equal(["Cart", "Counter", "Weather"], viewer.Registry.Find(sessionId)!.Current.Keys.Order());
+        Assert.Equal(["Cart", "Counter", "Weather"], viewer.Session(sessionId).Current.Keys.Order());
     }
 
     [Fact]
@@ -112,7 +112,7 @@ public class HistoryTests(Viewer viewer) : IClassFixture<Viewer>
         await connection.InvokeAsync("Snapshot", SnapshotAfter(sessionId, 9) with { DroppedCount = 8, Features = [Counter(9), Weather(false)] }, Wait.CancellationToken);
         await connection.InvokeAsync("Actions", new[] { NewAction(sessionId, 10, Counter(10)) }, Wait.CancellationToken);
 
-        var session = viewer.Registry.Find(sessionId)!;
+        var session = viewer.Session(sessionId);
         Assert.Equal(3, session.History.Count); // the Action, the Resync for the 8 lost, the next Action
         var next = session.Actions.Last();
         Assert.Equal("""{"Count":9}""", next.Before["Counter"].StateJson);

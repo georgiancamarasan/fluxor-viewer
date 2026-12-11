@@ -96,7 +96,7 @@ public class ChangeNotificationTests
         registry.Clear(sessionId);
 
         Assert.Equal([new SessionCleared(sessionId)], changes);
-        Assert.NotNull(registry.Find(sessionId));
+        Assert.Equal(sessionId, registry.GetSession()?.SessionId);
     }
 
     [Fact]
@@ -109,7 +109,7 @@ public class ChangeNotificationTests
         registry.Clear(sessionId);
 
         Assert.Equal([new SessionCleared(sessionId)], changes);
-        Assert.Null(registry.Find(sessionId));
+        Assert.Null(registry.GetSession());
     }
 
     [Fact]
@@ -131,7 +131,7 @@ public class ChangeNotificationTests
         registry.ActionsReceived("c1", Increments(sessionId, 1, 2));
 
         Assert.Equal([new EntriesAppended(sessionId, 2)], others);
-        Assert.Equal(2, registry.Find(sessionId)!.Actions.Count());
+        Assert.Equal(2, registry.GetSession()!.Actions.Count());
         Assert.Contains(logger.Entries, e => e.Level == LogLevel.Error && e.Exception is InvalidOperationException { Message: "boom" });
     }
 
@@ -143,7 +143,7 @@ public class ChangeNotificationTests
         registry.Changed += _ =>
         {
             // If the lock were still held, a reader on another thread would block until the timeout.
-            var read = Task.Run(() => registry.Find(sessionId));
+            var read = Task.Run(() => registry.GetSession());
             seenOnAnotherThread = read.Wait(TimeSpan.FromSeconds(2)) ? read.Result!.Actions.Count() : null;
         };
 

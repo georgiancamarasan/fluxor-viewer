@@ -30,7 +30,7 @@ public class HistoryLimitTests(Viewer viewer) : IClassFixture<Viewer>
 
         await SendActionsAsync(connection, sessionId, 1, 1500);
 
-        var actions = viewer.Registry.Find(sessionId)!.Actions.ToList();
+        var actions = viewer.Session(sessionId).Actions.ToList();
         Assert.Equal(Enumerable.Range(501, 1000).Select(i => (long)i), actions.Select(a => a.Sequence));
         Assert.Equal("""{"Count":500}""", actions[0].Before["Counter"].StateJson);
         Assert.Equal("""{"Count":501}""", actions[0].After["Counter"].StateJson);
@@ -48,7 +48,7 @@ public class HistoryLimitTests(Viewer viewer) : IClassFixture<Viewer>
 
         await SendActionsAsync(connection, sessionId, 1, 5);
 
-        Assert.Equal([3, 4, 5], limited.Registry.Find(sessionId)!.Actions.Select(a => a.Sequence));
+        Assert.Equal([3, 4, 5], limited.Session(sessionId).Actions.Select(a => a.Sequence));
     }
 
     [Theory]
@@ -88,7 +88,7 @@ public class HistoryLimitRegistryTests
     private void Dispatch(long sequence) => registry.ActionsReceived("c1", [Increment(SessionId, sequence)]);
 
     private string[] History() =>
-        [.. registry.Find(SessionId)!.History.Select(e => e is ResyncEntry ? $"R{e.Sequence}" : $"A{e.Sequence}")];
+        [.. registry.GetSession()!.History.Select(e => e is ResyncEntry ? $"R{e.Sequence}" : $"A{e.Sequence}")];
 
     [Fact]
     public void Resyncs_count_toward_the_limit_and_are_discarded_in_order_like_Actions()
@@ -114,20 +114,20 @@ public class HistoryLimitRegistryTests
         Dispatch(1);
         Dispatch(2);
         Dispatch(3);
-        Assert.False(registry.Find(SessionId)!.HasDiscarded);
+        Assert.False(registry.GetSession()!.HasDiscarded);
 
         Dispatch(4);
-        Assert.True(registry.Find(SessionId)!.HasDiscarded);
+        Assert.True(registry.GetSession()!.HasDiscarded);
 
         registry.Clear(SessionId);
-        Assert.False(registry.Find(SessionId)!.HasDiscarded);
+        Assert.False(registry.GetSession()!.HasDiscarded);
 
         Dispatch(5);
         Dispatch(6);
         Dispatch(7);
-        Assert.False(registry.Find(SessionId)!.HasDiscarded);
+        Assert.False(registry.GetSession()!.HasDiscarded);
 
         Dispatch(8);
-        Assert.True(registry.Find(SessionId)!.HasDiscarded);
+        Assert.True(registry.GetSession()!.HasDiscarded);
     }
 }

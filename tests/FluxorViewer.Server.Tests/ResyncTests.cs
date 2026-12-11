@@ -17,7 +17,7 @@ public class ResyncTests(Viewer viewer) : IClassFixture<Viewer>
         return connection;
     }
 
-    private ReceivedSession Session(Guid sessionId) => viewer.Registry.Find(sessionId)!;
+    private ReceivedSession Session(Guid sessionId) => viewer.Session(sessionId);
 
     [Fact]
     public async Task A_Snapshot_after_missed_Actions_marks_a_Resync_for_the_Sequences_missed()

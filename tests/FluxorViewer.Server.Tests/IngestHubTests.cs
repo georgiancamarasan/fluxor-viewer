@@ -19,19 +19,18 @@ public class IngestHubTests(Viewer viewer) : IClassFixture<Viewer>
         var snapshot = NewSnapshot(Guid.NewGuid());
 
         await connection.InvokeAsync("Snapshot", snapshot, Wait.CancellationToken);
-        var session = viewer.Registry.Find(snapshot.SessionId);
-        Assert.NotNull(session);
+        var session = viewer.Session(snapshot.SessionId);
         Assert.Equal("TestApp", session.AppName);
         Assert.Equal(Runtime.Server, session.Runtime);
         Assert.Equal(connection.ConnectionId, session.ConnectionId);
 
         await connection.InvokeAsync("Actions", new[] { Increment(snapshot.SessionId, 1), Increment(snapshot.SessionId, 2) }, Wait.CancellationToken);
-        session = viewer.Registry.Find(snapshot.SessionId)!;
+        session = viewer.Session(snapshot.SessionId);
         Assert.Equal([1L, 2L], session.Actions.Select(a => a.Sequence));
         Assert.Equal("""{"Count":0}""", session.Actions.First().Before["Counter"].StateJson);
 
         await connection.InvokeAsync("Actions", new[] { Increment(snapshot.SessionId, 3) }, Wait.CancellationToken);
-        session = viewer.Registry.Find(snapshot.SessionId)!;
+        session = viewer.Session(snapshot.SessionId);
         Assert.Equal([1L, 2L, 3L], session.Actions.Select(a => a.Sequence));
         Assert.Equal("""{"Count":3}""", session.Current["Counter"].StateJson);
     }
@@ -45,7 +44,7 @@ public class IngestHubTests(Viewer viewer) : IClassFixture<Viewer>
 
         await connection.InvokeAsync("Snapshot", NewSnapshot(sessionId) with { LastSequence = 40, DroppedCount = 12 }, Wait.CancellationToken);
 
-        Assert.Equal(40, viewer.Registry.Find(sessionId)!.LastSequence);
+        Assert.Equal(40, viewer.Session(sessionId).LastSequence);
     }
 
     [Fact]
@@ -56,7 +55,7 @@ public class IngestHubTests(Viewer viewer) : IClassFixture<Viewer>
 
         await connection.InvokeAsync("Snapshot", snapshot, Wait.CancellationToken);
 
-        Assert.NotNull(viewer.Registry.Find(snapshot.SessionId));
+        Assert.True(viewer.Holds(snapshot.SessionId));
     }
 
     [Fact]
@@ -68,7 +67,7 @@ public class IngestHubTests(Viewer viewer) : IClassFixture<Viewer>
         var first = await Assert.ThrowsAsync<HubException>(() => connection.InvokeAsync("Snapshot", snapshot, Wait.CancellationToken));
         Assert.Contains("protocol version 2.0 is not compatible", first.Message);
         Assert.True(Rejection.IsRejection(first.Message)); // So the middleware stops rather than retrying.
-        Assert.Null(viewer.Registry.Find(snapshot.SessionId));
+        Assert.False(viewer.Holds(snapshot.SessionId));
         Assert.Single(viewer.IngestLogs(LogLevel.Warning), l => l.Message.Contains(snapshot.SessionId.ToString()));
 
         await Assert.ThrowsAsync<HubException>(() => connection.InvokeAsync("Snapshot", snapshot, Wait.CancellationToken));
@@ -90,7 +89,7 @@ public class IngestHubTests(Viewer viewer) : IClassFixture<Viewer>
 
         Assert.Contains("before a Snapshot", exception.Message);
         Assert.True(Rejection.IsRejection(exception.Message)); // So the middleware stops rather than retrying.
-        Assert.Null(viewer.Registry.Find(sessionId));
+        Assert.False(viewer.Holds(sessionId));
     }
 
     [Fact]
@@ -104,7 +103,7 @@ public class IngestHubTests(Viewer viewer) : IClassFixture<Viewer>
             connection.InvokeAsync("Actions", new[] { Increment(snapshot.SessionId, 1), Increment(Guid.NewGuid(), 2) }, Wait.CancellationToken));
 
         Assert.Contains("reports Session", exception.Message);
-        Assert.Empty(viewer.Registry.Find(snapshot.SessionId)!.Actions); // The whole batch is refused.
+        Assert.Empty(viewer.Session(snapshot.SessionId).Actions); // The whole batch is refused.
     }
 
     [Fact]
@@ -118,7 +117,7 @@ public class IngestHubTests(Viewer viewer) : IClassFixture<Viewer>
         var exception = await Assert.ThrowsAsync<HubException>(() => connection.InvokeAsync("Snapshot", second, Wait.CancellationToken));
 
         Assert.Contains("open a new connection", exception.Message);
-        Assert.Null(viewer.Registry.Find(second.SessionId));
+        Assert.False(viewer.Holds(second.SessionId));
     }
 
     public static TheoryData<string, Snapshot> InvalidSnapshots => new()
@@ -143,7 +142,7 @@ public class IngestHubTests(Viewer viewer) : IClassFixture<Viewer>
 
         Assert.Contains(problem, exception.Message);
         Assert.Equal(HubConnectionState.Connected, connection.State); // Rejections keep the connection open.
-        Assert.Null(viewer.Registry.Find(snapshot.SessionId));
+        Assert.False(viewer.Holds(snapshot.SessionId));
     }
 
     public static TheoryData<string, ActionRecorded> InvalidActions => new()
@@ -167,7 +166,7 @@ public class IngestHubTests(Viewer viewer) : IClassFixture<Viewer>
             connection.InvokeAsync("Actions", new[] { Increment(sessionId, 1), invalid with { SessionId = sessionId } }, Wait.CancellationToken));
 
         Assert.Contains(problem, exception.Message);
-        Assert.Empty(viewer.Registry.Find(sessionId)!.Actions);
+        Assert.Empty(viewer.Session(sessionId).Actions);
     }
 
     [Fact]
@@ -194,7 +193,7 @@ public class IngestHubTests(Viewer viewer) : IClassFixture<Viewer>
 
         await connection.DisposeAsync();
 
-        await Wait.Until(() => viewer.Registry.Find(snapshot.SessionId)!.ConnectionId is null);
+        await Wait.Until(() => viewer.Session(snapshot.SessionId).ConnectionId is null);
     }
 
     [Fact]
@@ -206,7 +205,7 @@ public class IngestHubTests(Viewer viewer) : IClassFixture<Viewer>
 
         await connection.InvokeAsync("Snapshot", snapshot, Wait.CancellationToken);
 
-        Assert.Equal(bigState, viewer.Registry.Find(snapshot.SessionId)!.Current["Big"].StateJson);
+        Assert.Equal(bigState, viewer.Session(snapshot.SessionId).Current["Big"].StateJson);
     }
 
     /// <summary>The browser's CORS preflight for a Host app at <paramref name="origin"/> negotiating with the ingest hub.</summary>

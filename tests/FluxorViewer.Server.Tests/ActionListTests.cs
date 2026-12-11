@@ -111,7 +111,7 @@ public class ActionListTests
     }
 
     [Fact]
-    public void Switching_Session_follows_its_newest_Action_and_keeps_filter_and_toggle()
+    public void After_a_Replace_the_list_follows_the_new_Sessions_newest_Action_and_keeps_filter_and_toggle()
     {
         list.Update(Session(Action(1), Action(2)), null);
         list.Select(1);

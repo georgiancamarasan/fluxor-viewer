@@ -29,8 +29,8 @@ public class EndToEndTests(Viewer viewer) : IClassFixture<Viewer>
         dispatcher.Dispatch(new IncrementAction());
         dispatcher.Dispatch(new IncrementAction());
 
-        await Wait.Until(() => viewer.Registry.Find(sessionId)!.Actions.Count(a => a.ActionType.EndsWith("IncrementAction")) == 2);
-        var session = viewer.Registry.Find(sessionId)!;
+        await Wait.Until(() => viewer.Session(sessionId).Actions.Count(a => a.ActionType.EndsWith("IncrementAction")) == 2);
+        var session = viewer.Session(sessionId);
         Assert.Equal(Runtime.Server, session.Runtime);
         var counter = Assert.Single(session.Actions.First().Before.Values);
         Assert.Equal("Counter", counter.Name);
@@ -40,7 +40,7 @@ public class EndToEndTests(Viewer viewer) : IClassFixture<Viewer>
         Assert.Equal([2L, 3L], increments.Select(a => a.Sequence)); // StoreInitializedAction is 1
 
         await provider.DisposeAsync();
-        await Wait.Until(() => viewer.Registry.Find(sessionId)!.ConnectionId is null);
+        await Wait.Until(() => viewer.Session(sessionId).ConnectionId is null);
     }
 
     [Fact]
@@ -63,16 +63,16 @@ public class EndToEndTests(Viewer viewer) : IClassFixture<Viewer>
         await Wait.Until(() => first.Registry.GetSession() is { AppName: "Restart" });
         var sessionId = first.Registry.GetSession()!.SessionId;
         dispatcher.Dispatch(new IncrementAction());
-        await Wait.Until(() => first.Registry.Find(sessionId)!.Actions.Any(a => a.ActionType == typeof(IncrementAction).FullName));
+        await Wait.Until(() => first.Session(sessionId).Actions.Any(a => a.ActionType == typeof(IncrementAction).FullName));
 
         // Nothing is dispatched meanwhile: only the closed connection tells the idle middleware to reconnect.
         await first.DisposeAsync();
         await using var second = new Viewer(port);
-        await Wait.Until(() => second.Registry.Find(sessionId) is { ConnectionId: not null });
+        await Wait.Until(() => second.Holds(sessionId) && second.Session(sessionId).ConnectionId is not null);
 
         dispatcher.Dispatch(new IncrementAction());
-        await Wait.Until(() => second.Registry.Find(sessionId)!.Actions.Any(a => a.ActionType == typeof(IncrementAction).FullName));
-        var increment = Assert.Single(second.Registry.Find(sessionId)!.Actions);
+        await Wait.Until(() => second.Session(sessionId).Actions.Any(a => a.ActionType == typeof(IncrementAction).FullName));
+        var increment = Assert.Single(second.Session(sessionId).Actions);
         Assert.Equal(1, Count(increment.Before["Counter"].StateJson));
         Assert.Equal(2, Count(increment.After["Counter"].StateJson));
     }

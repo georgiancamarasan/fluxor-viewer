@@ -32,21 +32,16 @@ public sealed class SessionRegistry(ILogger<SessionRegistry> logger, TimeProvide
     /// </remarks>
     public void SnapshotReceived(string connectionId, Snapshot snapshot)
     {
-        List<SessionChange?> changes = [];
+        List<SessionChange> changes = [];
         lock (gate)
         {
             // ADR 0006: accepted and discarded, not rejected, so the Host app logs nothing on an ordinary reload.
             if (replaced.Contains(snapshot.SessionId))
                 return;
-            if (held?.SessionId != snapshot.SessionId)
-                changes.AddRange(HoldNew(snapshot));
-            else if (held.IsDisconnected)
-                changes.Add(new SessionStatusChanged(snapshot.SessionId, SessionStatus.Connected));
-            var taken = held!.Take(snapshot, connectionId, time.GetLocalNow());
-            if (taken.ResyncAppended)
-                changes.Add(new EntriesAppended(snapshot.SessionId, 1));
-            if (taken.FirstOlderThan is { } received)
-                WarnOlderSnapshot(snapshot, received);
+            var session = held is { } same && same.SessionId == snapshot.SessionId
+                ? Resume(same, changes)
+                : HoldNew(snapshot, changes);
+            Take(session, snapshot, connectionId, changes);
         }
         foreach (var change in changes)
             Raise(change);
@@ -111,20 +106,13 @@ public sealed class SessionRegistry(ILogger<SessionRegistry> logger, TimeProvide
             return held?.ToView();
     }
 
-    /// <summary>A copy of the Session with this id if it's the one the Viewer holds, safe to read while ingestion continues; null otherwise.</summary>
-    public ReceivedSession? Find(Guid sessionId)
-    {
-        lock (gate)
-            return held?.SessionId == sessionId ? held.ToView() : null;
-    }
-
     /// <summary>
     /// Holds a new Session for the Snapshot in place of the one held, which is remembered as replaced; logged at Debug.
     /// </summary>
-    /// <returns>The changes to raise: the old Session replaced, if there was one, then the new one added.</returns>
-    private List<SessionChange> HoldNew(Snapshot snapshot)
+    /// <remarks>Adds the changes to raise: the old Session replaced, if there was one, then the new one added.</remarks>
+    /// <returns>The new Session, now held.</returns>
+    private KnownSession HoldNew(Snapshot snapshot, List<SessionChange> changes)
     {
-        List<SessionChange> changes = [];
         if (held is { } old)
         {
             replaced.Add(old.SessionId);
@@ -133,7 +121,28 @@ public sealed class SessionRegistry(ILogger<SessionRegistry> logger, TimeProvide
         }
         held = new KnownSession(snapshot, limits.History);
         changes.Add(new SessionAdded(snapshot.SessionId));
-        return changes;
+        return held;
+    }
+
+    /// <summary>The held Session, reporting again; if it was disconnected, adds the change to connected.</summary>
+    private static KnownSession Resume(KnownSession session, List<SessionChange> changes)
+    {
+        if (session.IsDisconnected)
+            changes.Add(new SessionStatusChanged(session.SessionId, SessionStatus.Connected));
+        return session;
+    }
+
+    /// <summary>
+    /// Has <paramref name="session"/> take the Snapshot on <paramref name="connectionId"/>, adding the change if it
+    /// appended a Resync and warning if it's older than what the Session already sent.
+    /// </summary>
+    private void Take(KnownSession session, Snapshot snapshot, string connectionId, List<SessionChange> changes)
+    {
+        var taken = session.Take(snapshot, connectionId, time.GetLocalNow());
+        if (taken.ResyncAppended)
+            changes.Add(new EntriesAppended(session.SessionId, 1));
+        if (taken.FirstOlderThan is { } received)
+            WarnOlderSnapshot(snapshot, received);
     }
 
     /// <summary>The held Session, if <paramref name="connectionId"/> is its current connection.</summary>

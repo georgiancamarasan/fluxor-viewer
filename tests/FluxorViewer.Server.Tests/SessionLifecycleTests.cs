@@ -157,7 +157,6 @@ public class SessionLifecycleTests(Viewer viewer) : IClassFixture<Viewer>
         Assert.Equal(SessionStatus.Connected, held.Status);
         Assert.Equal([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20], RacingSessions.Sequences(held));
         Assert.Equal(20, held.LastSequence);
-        Assert.All(racing.Where(id => id != held.SessionId), id => Assert.Null(viewer.Registry.Find(id)));
     }
 
     /// <summary>Sessions reporting to one Viewer at the same time, each racing the others' reads and writes.</summary>

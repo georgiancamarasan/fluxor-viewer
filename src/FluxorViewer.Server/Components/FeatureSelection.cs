@@ -33,8 +33,8 @@ public sealed class FeatureSelection
     }
 
     /// <summary>
-    /// Applies the selection rules to the Session's Host app and Features (null and none when no Session is
-    /// selected).
+    /// Applies the selection rules to the held Session's Host app and Features (null and none while the Viewer holds
+    /// no Session).
     /// </summary>
     public void Update(string? appName, IEnumerable<string> featureNames)
     {
