@@ -1,0 +1,18 @@
+@* A time in the Viewer's local time zone, short, with the full form on hover. *@
+@inject TimeProvider Time
+@{ var localTime = TimeZoneInfo.ConvertTime(At, Time.LocalTimeZone); }
+<span title="@localTime.ToString(FullFormat)" @attributes="Attributes">@localTime.ToString(Format)</span>
+
+@code {
+    /// <summary>The time to show, in any offset.</summary>
+    [Parameter, EditorRequired] public DateTimeOffset At { get; set; }
+
+    /// <summary>The format shown, e.g. <c>HH:mm</c>.</summary>
+    [Parameter, EditorRequired] public string Format { get; set; } = "";
+
+    /// <summary>The format shown on hover, e.g. <c>yyyy-MM-dd HH:mm:ss zzz</c>.</summary>
+    [Parameter, EditorRequired] public string FullFormat { get; set; } = "";
+
+    /// <summary>Any other attributes for the span, such as <c>data-test</c>.</summary>
+    [Parameter(CaptureUnmatchedValues = true)] public Dictionary<string, object>? Attributes { get; set; }
+}
