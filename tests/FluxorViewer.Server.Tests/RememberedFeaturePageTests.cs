@@ -25,9 +25,6 @@ public class RememberedFeaturePageTests : BunitContext
 
     private void Connect(string name, string appName, params string[] features) => sessions.StartForApp(name, appName, features);
 
-    private void SelectSession(IRenderedComponent<Home> page, string name) =>
-        page.Find("[data-test=session-picker]").Change(sessions[name].ToString());
-
     private static void SelectFeature(IRenderedComponent<Home> page, string feature) =>
         page.Find("[data-test=feature-picker]").Change(feature);
 
@@ -94,15 +91,14 @@ public class RememberedFeaturePageTests : BunitContext
     {
         JSInterop.SetupFeaturePicks().SetupVoid("saveFeaturePick", _ => true).SetException(new JSException("Couldn't import the module"));
         Connect("c1", "ShopApp", "Auth", "Counter");
-        Connect("c2", "AdminApp", "Basket");
         var page = Render<Home>();
-        SelectSession(page, "c1");
+        page.WaitForAssertion(() => Assert.Equal("Auth", SelectedFeature(page)));
         SelectFeature(page, "Counter");
+        Connect("c2", "AdminApp", "Basket");
 
-        SelectSession(page, "c2");
-        SelectSession(page, "c1");
+        Connect("c3", "ShopApp", "Auth", "Counter");
 
-        Assert.Equal("Counter", SelectedFeature(page));
+        page.WaitForAssertion(() => Assert.Equal("Counter", SelectedFeature(page)));
     }
 
     [Fact]

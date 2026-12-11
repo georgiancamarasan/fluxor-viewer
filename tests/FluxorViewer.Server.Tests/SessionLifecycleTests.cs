@@ -11,14 +11,6 @@ public class SessionLifecycleTests(Viewer viewer) : IClassFixture<Viewer>
 {
     private static readonly DateTimeOffset StartedAt = new(2026, 11, 11, 10, 0, 0, TimeSpan.Zero);
 
-    /// <summary>Opens a connection that reports <paramref name="sessionId"/>'s first Snapshot.</summary>
-    private async Task<HubConnection> ReportAsync(Guid sessionId)
-    {
-        var connection = await viewer.ConnectAsync();
-        await connection.InvokeAsync("Snapshot", NewSnapshot(sessionId), Wait.CancellationToken);
-        return connection;
-    }
-
     private ReceivedSession Session(Guid sessionId) => viewer.Session(sessionId);
 
     [Fact]
@@ -67,7 +59,7 @@ public class SessionLifecycleTests(Viewer viewer) : IClassFixture<Viewer>
         Assert.Equal(SessionStatus.Connected, session.Status);
         Assert.Equal("MyApp", session.AppName);
         Assert.Equal(Runtime.Server, session.Runtime);
-        Assert.Single(viewer.Registry.GetSessions(), s => s.SessionId == sessionId);
+        Assert.Equal(sessionId, viewer.Registry.GetSession()!.SessionId);
     }
 
     [Fact]
@@ -103,8 +95,7 @@ public class SessionLifecycleTests(Viewer viewer) : IClassFixture<Viewer>
 
         viewer.Registry.Clear(sessionId);
 
-        Assert.Null(viewer.Registry.Find(sessionId));
-        Assert.DoesNotContain(viewer.Registry.GetSessions(), s => s.SessionId == sessionId);
+        Assert.Null(viewer.Registry.GetSession());
 
         await using var again = await viewer.ConnectAsync();
         await again.InvokeAsync("Snapshot", NewSnapshot(sessionId) with { LastSequence = 1 }, Wait.CancellationToken);
@@ -153,57 +144,25 @@ public class SessionLifecycleTests(Viewer viewer) : IClassFixture<Viewer>
     }
 
     [Fact]
-    public async Task Sessions_are_listed_in_the_order_they_were_first_seen()
+    public async Task Many_Sessions_reporting_and_reconnecting_at_once_leave_the_newest_held_and_whole()
     {
-        Guid[] ids = [Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()];
-        await using var first = await ReportAsync(ids[0]);
-        await using var second = await ReportAsync(ids[1]);
-        await using var third = await ReportAsync(ids[2]);
+        Guid[] racing = [.. Enumerable.Range(0, 10).Select(_ => Guid.NewGuid())];
+        var sessions = new RacingSessions(viewer);
 
-        await using var reconnect = await ReportAsync(ids[0]);
+        await Task.WhenAll(racing.Select(sessions.ReportThenReconnect));
 
-        Assert.Equal(ids, viewer.Registry.GetSessions().Select(s => s.SessionId).Where(ids.Contains)); // the first didn't move
+        // UI-15: whichever Session's first Snapshot came last is held, with all of its Actions; the rest were Replaced.
+        var held = viewer.Registry.GetSession()!;
+        Assert.Contains(held.SessionId, racing);
+        Assert.Equal(SessionStatus.Connected, held.Status);
+        Assert.Equal([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20], RacingSessions.Sequences(held));
+        Assert.Equal(20, held.LastSequence);
+        Assert.All(racing.Where(id => id != held.SessionId), id => Assert.Null(viewer.Registry.Find(id)));
     }
 
-    [Fact]
-    public async Task Many_Sessions_reporting_reconnecting_and_clearing_at_once_stay_consistent()
-    {
-        Guid[] reconnecting = [.. Enumerable.Range(0, 10).Select(_ => Guid.NewGuid())];
-        Guid[] clearing = [.. Enumerable.Range(0, 10).Select(_ => Guid.NewGuid())];
-        // All 20 can be disconnected at once (IN-8's default limit is 10), and none may be forgotten.
-        await using var roomy = new Viewer(new Dictionary<string, string?> { [DisconnectedSessionLimit.Key] = "20" });
-        var racing = new RacingSessions(roomy);
-
-        await Task.WhenAll([
-            .. reconnecting.Select(racing.ReportThenReconnect),
-            .. clearing.Select(racing.ReportClearingAfterEachBatchThenClose)]);
-
-        await Wait.Until(() => racing.AreAllDisconnected(clearing));
-        Assert.All(racing.Sessions(reconnecting), session =>
-        {
-            Assert.Equal(SessionStatus.Connected, session.Status);
-            Assert.Equal([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20], RacingSessions.Sequences(session));
-            Assert.Equal(20, session.LastSequence);
-        });
-        Assert.All(racing.Sessions(clearing), session =>
-        {
-            // Cleared after its last batch, while still connected.
-            Assert.Empty(session.History);
-            Assert.Equal(20, session.LastSequence);
-            Assert.Equal("""{"Count":20}""", session.Current["Counter"].StateJson);
-        });
-    }
-
-    /// <summary>Sessions reporting to one Viewer at the same time, each racing the others' reads, writes and Clears.</summary>
+    /// <summary>Sessions reporting to one Viewer at the same time, each racing the others' reads and writes.</summary>
     private sealed class RacingSessions(Viewer viewer)
     {
-        /// <summary>The Sessions with these ids, in the same order.</summary>
-        public ReceivedSession[] Sessions(IEnumerable<Guid> sessionIds) => [.. sessionIds.Select(viewer.Session)];
-
-        /// <summary>Whether every one of these Sessions is disconnected.</summary>
-        public bool AreAllDisconnected(IEnumerable<Guid> sessionIds) =>
-            Sessions(sessionIds).All(session => session.Status == SessionStatus.Disconnected);
-
         /// <summary>The Sequences of the Session's Actions, in order.</summary>
         public static long[] Sequences(ReceivedSession session) => [.. session.Actions.Select(action => action.Sequence)];
 
@@ -220,26 +179,16 @@ public class SessionLifecycleTests(Viewer viewer) : IClassFixture<Viewer>
             await again.InvokeAsync("Snapshot", NewSnapshot(sessionId) with { LastSequence = 20 }, Wait.CancellationToken);
         }
 
-        /// <summary>Reports Actions 1–20, Clearing the Session after each batch, then closes.</summary>
-        public async Task ReportClearingAfterEachBatchThenClose(Guid sessionId)
-        {
-            await using var connection = await viewer.ConnectAsync();
-            await connection.InvokeAsync("Snapshot", NewSnapshot(sessionId), Wait.CancellationToken);
-            await SendTenBatches(connection, sessionId, afterEach: () => viewer.Registry.Clear(sessionId));
-        }
-
         /// <summary>
-        /// Sends Actions 1–20 for <paramref name="sessionId"/> on <paramref name="connection"/> in batches of two, running
-        /// <paramref name="afterEach"/> and reading the Session list between batches, so registry reads and Clears race
-        /// the other Sessions' writes.
+        /// Sends Actions 1–20 for <paramref name="sessionId"/> on <paramref name="connection"/> in batches of two, reading
+        /// the Session between batches, so registry reads race the other Sessions' writes.
         /// </summary>
-        private async Task SendTenBatches(HubConnection connection, Guid sessionId, Action? afterEach = null)
+        private async Task SendTenBatches(HubConnection connection, Guid sessionId)
         {
             for (var sequence = 1; sequence <= 20; sequence += 2)
             {
                 await connection.InvokeAsync("Actions", new[] { Increment(sessionId, sequence), Increment(sessionId, sequence + 1) }, Wait.CancellationToken);
-                afterEach?.Invoke();
-                _ = viewer.Registry.GetSessions();
+                _ = viewer.Registry.GetSession();
             }
         }
     }

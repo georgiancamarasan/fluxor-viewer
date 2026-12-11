@@ -5,7 +5,7 @@
              Question="@(Session is { } session ? Question(session) : "")" Confirmed="Confirm" />
 
 @code {
-    /// <summary>The selected Session, or null when none is.</summary>
+    /// <summary>The Session the Viewer holds, or null while it holds none.</summary>
     [Parameter] public ReceivedSession? Session { get; set; }
 
     /// <summary>The developer confirmed clearing this Session.</summary>
@@ -14,7 +14,7 @@
     // A connected Session with an empty History has nothing to clear; a disconnected one can still be removed.
     private bool CanClear => Session is { } session && (session.Status == SessionStatus.Disconnected || session.History.Count > 0);
 
-    // The prompt closes when another Session is selected, so this is the Session it asked about.
+    // The prompt closes when the Session is Replaced, so this is the Session it asked about.
     private Task Confirm() => Session is { } session ? Cleared.InvokeAsync(session.SessionId) : Task.CompletedTask;
 
     /// <summary>Says what Clear will do given the status now: a disconnected Session goes, a connected one loses its History.</summary>

@@ -22,8 +22,8 @@ public class EndToEndTests(Viewer viewer) : IClassFixture<Viewer>
             }));
         var provider = services.BuildServiceProvider();
         await provider.GetRequiredService<IStore>().InitializeAsync();
-        await Wait.Until(() => viewer.Registry.GetSessions().Any(s => s.AppName == "EndToEnd"));
-        var sessionId = viewer.Registry.GetSessions().Single(s => s.AppName == "EndToEnd").SessionId;
+        await Wait.Until(() => viewer.Registry.GetSession() is { AppName: "EndToEnd" });
+        var sessionId = viewer.Registry.GetSession()!.SessionId;
         var dispatcher = provider.GetRequiredService<IDispatcher>();
 
         dispatcher.Dispatch(new IncrementAction());
@@ -60,8 +60,8 @@ public class EndToEndTests(Viewer viewer) : IClassFixture<Viewer>
         await using var provider = services.BuildServiceProvider();
         await provider.GetRequiredService<IStore>().InitializeAsync();
         var dispatcher = provider.GetRequiredService<IDispatcher>();
-        await Wait.Until(() => first.Registry.GetSessions().Any(s => s.AppName == "Restart"));
-        var sessionId = first.Registry.GetSessions().Single(s => s.AppName == "Restart").SessionId;
+        await Wait.Until(() => first.Registry.GetSession() is { AppName: "Restart" });
+        var sessionId = first.Registry.GetSession()!.SessionId;
         dispatcher.Dispatch(new IncrementAction());
         await Wait.Until(() => first.Registry.Find(sessionId)!.Actions.Any(a => a.ActionType == typeof(IncrementAction).FullName));
 

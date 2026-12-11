@@ -3,7 +3,8 @@ using FluxorViewer.Protocol;
 namespace FluxorViewer.Server.Sessions;
 
 /// <summary>
-/// Every Session seen since the Viewer started, with its status and History, kept in memory.
+/// The one Session the Viewer holds, the newest, with its status and History, kept in memory (ADR 0006). A Snapshot from
+/// a Session it hasn't seen Replaces it; a replaced Session is ignored until the Viewer restarts.
 /// </summary>
 /// <remarks>
 /// One lock guards everything: hub calls from many Sessions, closes and Clears are serialised, and readers get copies.
@@ -12,38 +13,20 @@ namespace FluxorViewer.Server.Sessions;
 public sealed class SessionRegistry(ILogger<SessionRegistry> logger, TimeProvider time, SessionLimits limits) : ISessionRegistry
 {
     private readonly Lock gate = new();
-    private readonly Dictionary<Guid, KnownSession> sessions = [];
-    private readonly Dictionary<string, Guid> connections = [];
-    private long seen;
-    private long disconnects;
-    private bool hasForgotten;
+    private readonly HashSet<Guid> replaced = [];
+    private KnownSession? held;
 
     /// <summary>
-    /// Raised at most once per kind of change per call (except <see cref="ClearDisconnected"/>, once per Session it
-    /// removes), after the change is made and outside the lock, synchronously on
+    /// Raised at most once per kind of change per call, after the change is made and outside the lock, synchronously on
     /// the calling thread (a hub invocation or a Clear). Handlers must not block and must marshal to their own context
     /// (in Blazor, <c>InvokeAsync</c>). A handler that throws is logged and doesn't affect ingestion or other handlers.
     /// </summary>
     public event Action<SessionChange>? Changed;
 
-    /// <summary>How much the Viewer keeps: entries per Session's History, and disconnected Sessions.</summary>
-    public SessionLimits Limits => limits;
-
-    /// <summary>
-    /// The Disconnected Session limit once the Viewer has forgotten a Session since it started, so the developer can be
-    /// told; null until then.
-    /// </summary>
-    public DisconnectedSessionLimit? ForgottenBeyond
-    {
-        get
-        {
-            lock (gate)
-                return hasForgotten ? limits.Disconnected : null;
-        }
-    }
-
     /// <inheritdoc/>
     /// <remarks>
+    /// A Snapshot from a Session the Viewer hasn't seen Replaces the one it holds, connected or not, raising
+    /// <see cref="SessionReplaced"/> before <see cref="SessionAdded"/>. A replaced Session's Snapshot is discarded.
     /// A Snapshot older than what the Session already sent breaks ADR 0005; it's still taken, as a Resync with no lost
     /// count, and logged at Warning once per Session.
     /// </remarks>
@@ -52,10 +35,14 @@ public sealed class SessionRegistry(ILogger<SessionRegistry> logger, TimeProvide
         List<SessionChange?> changes = [];
         lock (gate)
         {
-            var (session, change) = FindOrAdd(snapshot);
-            changes.Add(change);
-            var taken = session.Take(snapshot, connectionId, time.GetLocalNow());
-            connections[connectionId] = snapshot.SessionId;
+            // ADR 0006: accepted and discarded, not rejected, so the Host app logs nothing on an ordinary reload.
+            if (replaced.Contains(snapshot.SessionId))
+                return;
+            if (held?.SessionId != snapshot.SessionId)
+                changes.AddRange(HoldNew(snapshot));
+            else if (held.IsDisconnected)
+                changes.Add(new SessionStatusChanged(snapshot.SessionId, SessionStatus.Connected));
+            var taken = held!.Take(snapshot, connectionId, time.GetLocalNow());
             if (taken.ResyncAppended)
                 changes.Add(new EntriesAppended(snapshot.SessionId, 1));
             if (taken.FirstOlderThan is { } received)
@@ -71,7 +58,8 @@ public sealed class SessionRegistry(ILogger<SessionRegistry> logger, TimeProvide
         SessionChange? change = null;
         lock (gate)
         {
-            // Actions from a connection the Session has moved away from are already covered by the newer Snapshot.
+            // Actions from a connection the Session has moved away from are already covered by the newer Snapshot, and
+            // a replaced Session's are discarded.
             if (ReportedBy(connectionId) is not { } session)
                 return;
             var appended = actions.Count(session.Record);
@@ -82,121 +70,75 @@ public sealed class SessionRegistry(ILogger<SessionRegistry> logger, TimeProvide
     }
 
     /// <inheritdoc/>
-    /// <remarks>
-    /// A disconnect that takes the disconnected Sessions past their limit forgets the one that disconnected longest
-    /// ago, in the same call, raising <see cref="SessionForgotten"/> after <see cref="SessionStatusChanged"/>.
-    /// </remarks>
+    /// <remarks>The Session stays, disconnected, until it's Cleared or Replaced.</remarks>
     public void ConnectionClosed(string connectionId)
     {
-        List<SessionChange?> changes = [];
+        SessionChange? change = null;
         lock (gate)
         {
-            // A late close from a replaced connection leaves the Session connected through the newer one.
-            if (ReportedBy(connectionId) is { } session)
-            {
-                changes.Add(Disconnect(session));
-                changes.Add(ForgetPastLimit());
-            }
-            connections.Remove(connectionId);
+            // A late close from a replaced connection, or from a replaced Session, leaves the held Session as it is.
+            if (ReportedBy(connectionId) is not { } session)
+                return;
+            session.Disconnect();
+            change = new SessionStatusChanged(session.SessionId, SessionStatus.Disconnected);
         }
-        foreach (var change in changes)
-            Raise(change);
+        Raise(change);
     }
 
     /// <summary>
-    /// Discards a Session's History. A disconnected Session is removed; a connected one keeps its current Feature
-    /// states and last Sequence as its new starting point and goes on recording. Unknown Sessions are ignored.
+    /// Discards a Session's History. A disconnected Session is removed, leaving the Viewer holding none; a connected one
+    /// keeps its current Feature states and last Sequence as its new starting point and goes on recording. A Session the
+    /// Viewer doesn't hold is ignored.
     /// </summary>
     public void Clear(Guid sessionId)
     {
         lock (gate)
         {
-            if (!sessions.TryGetValue(sessionId, out var session))
+            if (held?.SessionId != sessionId)
                 return;
-            if (session.IsDisconnected)
-                sessions.Remove(sessionId);
+            if (held.IsDisconnected)
+                held = null;
             else
-                session.ClearHistory();
+                held.ClearHistory();
         }
         Raise(new SessionCleared(sessionId));
     }
 
-    /// <summary>
-    /// Removes every Session that is disconnected now, from every Host app, raising <see cref="SessionCleared"/> for each;
-    /// connected Sessions are untouched. Whether the Viewer has forgotten a Session (<see cref="ForgottenBeyond"/>) stays as it was.
-    /// </summary>
-    public void ClearDisconnected()
-    {
-        List<Guid> removed;
-        lock (gate)
-        {
-            removed = [.. Disconnected().Select(s => s.SessionId)];
-            foreach (var sessionId in removed)
-                sessions.Remove(sessionId);
-        }
-        foreach (var sessionId in removed)
-            Raise(new SessionCleared(sessionId));
-    }
-
-    /// <summary>A copy of every Session in the order the Viewer first saw them, safe to read while ingestion continues.</summary>
-    public IReadOnlyList<ReceivedSession> GetSessions()
+    /// <summary>A copy of the Session the Viewer holds, safe to read while ingestion continues; null while it holds none.</summary>
+    public ReceivedSession? GetSession()
     {
         lock (gate)
-            return sessions.Values.OrderBy(s => s.SeenOrder).Select(s => s.ToView()).ToList();
+            return held?.ToView();
     }
 
-    /// <summary>A copy of the Session with this id, safe to read while ingestion continues; null if there's none.</summary>
+    /// <summary>A copy of the Session with this id if it's the one the Viewer holds, safe to read while ingestion continues; null otherwise.</summary>
     public ReceivedSession? Find(Guid sessionId)
     {
         lock (gate)
-            return sessions.TryGetValue(sessionId, out var session) ? session.ToView() : null;
-    }
-
-    /// <summary>The Session the Snapshot is for, added if it's new, and whether that's a new or reconnected Session.</summary>
-    private (KnownSession Session, SessionChange? Change) FindOrAdd(Snapshot snapshot)
-    {
-        if (sessions.TryGetValue(snapshot.SessionId, out var known))
-            return (known, known.IsDisconnected ? new SessionStatusChanged(snapshot.SessionId, SessionStatus.Connected) : null);
-        var added = sessions[snapshot.SessionId] = new KnownSession(snapshot, ++seen, limits.History);
-        return (added, new SessionAdded(snapshot.SessionId));
-    }
-
-    /// <summary>Marks the Session disconnected as the latest of the disconnects so far.</summary>
-    /// <returns>The status change to raise.</returns>
-    private SessionStatusChanged Disconnect(KnownSession session)
-    {
-        session.Disconnect(++disconnects);
-        return new SessionStatusChanged(session.SessionId, SessionStatus.Disconnected);
+            return held?.SessionId == sessionId ? held.ToView() : null;
     }
 
     /// <summary>
-    /// Forgets the Session that disconnected longest ago if more are disconnected than the limit allows, records that
-    /// the Viewer has forgotten (<see cref="ForgottenBeyond"/>) and logs it at Debug. One disconnect takes the count at
-    /// most one past the limit.
+    /// Holds a new Session for the Snapshot in place of the one held, which is remembered as replaced; logged at Debug.
     /// </summary>
-    /// <returns>The change to raise, like <see cref="FindOrAdd"/>'s; null if nothing was forgotten.</returns>
-    private SessionForgotten? ForgetPastLimit()
+    /// <returns>The changes to raise: the old Session replaced, if there was one, then the new one added.</returns>
+    private List<SessionChange> HoldNew(Snapshot snapshot)
     {
-        var disconnected = Disconnected();
-        if (disconnected.Count <= limits.Disconnected.Value)
-            return null;
-        var oldest = disconnected.MinBy(s => s.DisconnectOrder)!;
-        sessions.Remove(oldest.SessionId);
-        hasForgotten = true;
-        logger.LogDebug("Forgot disconnected Session {SessionId} to keep {Limit} disconnected Sessions.", oldest.SessionId, limits.Disconnected.Value);
-        return new SessionForgotten(oldest.SessionId);
+        List<SessionChange> changes = [];
+        if (held is { } old)
+        {
+            replaced.Add(old.SessionId);
+            logger.LogDebug("Session {SessionId} replaced Session {Replaced}.", snapshot.SessionId, old.SessionId);
+            changes.Add(new SessionReplaced(old.SessionId));
+        }
+        held = new KnownSession(snapshot, limits.History);
+        changes.Add(new SessionAdded(snapshot.SessionId));
+        return changes;
     }
 
-    /// <summary>Every Session that is disconnected now.</summary>
-    private List<KnownSession> Disconnected() => [.. sessions.Values.Where(s => s.IsDisconnected)];
-
-    /// <summary>The Session <paramref name="connectionId"/> reports, if that connection is still the Session's current one.</summary>
+    /// <summary>The held Session, if <paramref name="connectionId"/> is its current connection.</summary>
     private KnownSession? ReportedBy(string connectionId) =>
-        connections.TryGetValue(connectionId, out var sessionId)
-        && sessions.TryGetValue(sessionId, out var session)
-        && session.ConnectionId == connectionId
-            ? session
-            : null;
+        held is { } session && session.ConnectionId == connectionId ? session : null;
 
     private void WarnOlderSnapshot(Snapshot snapshot, long received) =>
         logger.LogWarning(

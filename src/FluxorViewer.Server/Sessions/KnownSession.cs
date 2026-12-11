@@ -8,7 +8,7 @@ namespace FluxorViewer.Server.Sessions;
 /// One Session the Viewer has seen: its connection, current Feature states and History. Not thread-safe: the
 /// <see cref="SessionRegistry"/>'s lock guards it.
 /// </summary>
-internal sealed class KnownSession(Snapshot firstSnapshot, long seenOrder, HistoryLimit limit)
+internal sealed class KnownSession(Snapshot firstSnapshot, HistoryLimit limit)
 {
     private readonly List<HistoryEntry> history = [];
     private long lastId;
@@ -16,9 +16,6 @@ internal sealed class KnownSession(Snapshot firstSnapshot, long seenOrder, Histo
     private bool warnedOlderSnapshot;
 
     public Guid SessionId => firstSnapshot.SessionId;
-
-    /// <summary>Orders Sessions by when the Viewer first saw them.</summary>
-    public long SeenOrder => seenOrder;
 
     /// <summary>The hub connection currently reporting the Session; null while it's disconnected.</summary>
     public string? ConnectionId { get; private set; }
@@ -78,16 +75,8 @@ internal sealed class KnownSession(Snapshot firstSnapshot, long seenOrder, Histo
         return true;
     }
 
-    /// <summary>When the Session last disconnected, as a position among the registry's disconnects; lower is longer ago.</summary>
-    public long DisconnectOrder { get; private set; }
-
     /// <summary>The Session's connection closed; it may reconnect.</summary>
-    /// <param name="disconnectOrder">This disconnect's position among the registry's disconnects.</param>
-    public void Disconnect(long disconnectOrder)
-    {
-        ConnectionId = null;
-        DisconnectOrder = disconnectOrder;
-    }
+    public void Disconnect() => ConnectionId = null;
 
     /// <summary>Empties the History; the current Feature states and last Sequence stay as the new starting point.</summary>
     public void ClearHistory()

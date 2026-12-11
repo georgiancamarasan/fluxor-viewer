@@ -84,6 +84,17 @@ public class CommandLineTests
         Assert.Equal($"--port must be a whole number from 1 to 65535, not \"{value}\".", error.Trim());
     }
 
+    // UI-15: --disconnected went with the Disconnected Session limit; like any unknown key it's ignored.
+    [Fact]
+    public async Task The_removed_disconnected_option_is_ignored_like_any_unknown_key()
+    {
+        var port = FreePort();
+
+        await using var viewer = await ViewerProcess.ListenAsync("--port", port.ToString(), "--disconnected", "abc");
+
+        Assert.Equal(new Uri($"http://localhost:{port}"), viewer.Url);
+    }
+
     [Theory]
     [InlineData("--help")]
     [InlineData("-h")]
@@ -95,15 +106,14 @@ public class CommandLineTests
         Assert.Empty(error);
         Assert.Equal(
             """
-            Usage: fluxor-viewer [--port N] [--history N] [--disconnected N]
+            Usage: fluxor-viewer [--port N] [--history N]
 
             Starts the Fluxor Viewer on http://localhost, reachable from this machine only.
 
             Options:
-              --port N          The port to listen on, from 1 to 65535. Default: 5299.
-              --history N       The most entries kept in each Session's History, at least 1. Default: 1000.
-              --disconnected N  The most disconnected Sessions kept, at least 0. Default: 10.
-              -h, --help        Show this help.
+              --port N     The port to listen on, from 1 to 65535. Default: 5299.
+              --history N  The most entries kept in each Session's History, at least 1. Default: 1000.
+              -h, --help   Show this help.
             """,
             output.Trim().ReplaceLineEndings("\n"));
     }

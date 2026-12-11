@@ -1,0 +1,14 @@
+@* The toolbar's read-only label for the Session the Viewer holds, with its status dot (UI-15: one Session, no picker). *@
+<div class="flex items-center gap-2" data-test="session">
+    <span class="toolbar-label">Session</span>
+    @{ var connected = Session.Status == SessionStatus.Connected; }
+    <span class="status-dot @(connected ? "bg-green-500" : "bg-zinc-400")"
+          data-test="status-dot" data-status="@(connected ? "connected" : "disconnected")"
+          title="@(connected ? "Connected" : "Disconnected")"></span>
+    <span data-test="session-label">@Session.AppName · @Session.Runtime · @Session.ShortId</span>
+</div>
+
+@code {
+    /// <summary>The Session the Viewer holds.</summary>
+    [Parameter, EditorRequired] public ReceivedSession Session { get; set; } = default!;
+}

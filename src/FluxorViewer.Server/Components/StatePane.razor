@@ -41,6 +41,6 @@ else if (Feature is not null)
     /// <summary>The selected Feature's expand/collapse choices, kept by the caller across Actions and Sessions.</summary>
     [Parameter, EditorRequired] public Dictionary<string, bool> Toggles { get; set; } = [];
 
-    /// <summary>The selected Session's current Feature states.</summary>
+    /// <summary>The Session's current Feature states.</summary>
     [Parameter, EditorRequired] public ImmutableDictionary<string, FeatureState> Current { get; set; } = ImmutableDictionary<string, FeatureState>.Empty;
 }

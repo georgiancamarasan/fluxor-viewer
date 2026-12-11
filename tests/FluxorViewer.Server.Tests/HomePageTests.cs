@@ -8,7 +8,7 @@ using Microsoft.JSInterop;
 
 namespace FluxorViewer.Server.Tests;
 
-// UI-1 to UI-8, UI-13: the layout shell, Session and Feature pickers (the pick kept per Host app), Action list, State and Diff tabs, payload strip and Clear, against a real registry.
+// UI-1 to UI-8, UI-13, UI-15: the layout shell, the Session label (one Session, Replaced by the newest), the Feature picker (the pick kept per Host app), Action list, State and Diff tabs, payload strip and Clear, against a real registry.
 public class HomePageTests : BunitContext
 {
     private readonly SessionRegistry registry = new(NullLogger<SessionRegistry>.Instance, TimeProvider.System, SessionLimits.Default);
@@ -29,17 +29,12 @@ public class HomePageTests : BunitContext
 
     private static Guid Id(string prefix) => Guid.Parse(prefix + "00000000-0000-0000-0000-000000000000"[prefix.Length..]);
 
-    private static void SelectSession(IRenderedComponent<Home> page, Guid sessionId) =>
-        page.Find("[data-test=session-picker]").Change(sessionId.ToString());
-
     private static void SelectFeature(IRenderedComponent<Home> page, string feature) =>
         page.Find("[data-test=feature-picker]").Change(feature);
 
-    private static string? SelectedSession(IRenderedComponent<Home> page) =>
-        page.Find("[data-test=session-picker]").GetAttribute("value");
+    private static string SessionLabel(IRenderedComponent<Home> page) => page.Find("[data-test=session-label]").TextContent.Trim();
 
-    private string[] Options(IRenderedComponent<Home> page) =>
-        [.. page.FindAll("[data-test=session-option]").Select(o => o.TextContent.Trim())];
+    private static string? Status(IRenderedComponent<Home> page) => page.Find("[data-test=status-dot]").GetAttribute("data-status");
 
     [Fact]
     public void With_no_Sessions_it_waits_and_shows_a_setup_snippet_for_this_Viewer()
@@ -59,52 +54,40 @@ public class HomePageTests : BunitContext
     }
 
     [Fact]
-    public void Sessions_are_labelled_with_their_status_and_listed_newest_first()
+    public void The_Session_is_shown_as_a_read_only_label_with_a_connected_dot()
     {
         registry.SnapshotReceived("c1", NewSnapshot(Id("3f2a"), "MyApp", Runtime.WebAssembly));
-        registry.SnapshotReceived("c2", NewSnapshot(Id("b7c1"), "MyApp", Runtime.Server));
-        registry.ConnectionClosed("c1");
 
         var page = Render<Home>();
 
-        Assert.Equal(["● MyApp · Server · b7c1", "○ MyApp · WebAssembly · 3f2a"], Options(page));
+        Assert.Equal("MyApp · WebAssembly · 3f2a", SessionLabel(page));
+        Assert.Equal("connected", Status(page));
+        Assert.Empty(page.Find("[data-test=session]").QuerySelectorAll("select, input, button"));
     }
 
     [Fact]
-    public void A_single_Session_is_selected_and_shown_with_its_status_dot()
+    public void A_disconnected_Session_stays_shown_with_a_grey_dot()
     {
         registry.SnapshotReceived("c1", NewSnapshot(Id("3f2a")));
-
+        Dispatch("c1", Id("3f2a"), 1, "App.Increment", "Counter");
         var page = Render<Home>();
 
-        Assert.Equal(Id("3f2a").ToString(), SelectedSession(page));
-        Assert.NotNull(page.Find("[data-test=status-dot][data-status=connected]"));
-        Assert.Empty(page.FindAll("[data-test=pick-a-session]"));
+        registry.ConnectionClosed("c1");
+
+        page.WaitForAssertion(() => Assert.Equal("disconnected", Status(page)));
+        Assert.Equal("MyApp · WebAssembly · 3f2a", SessionLabel(page));
+        Assert.Equal(["Increment"], Rows(page));
     }
 
     [Fact]
-    public void With_several_Sessions_and_none_picked_the_panes_ask_for_one()
+    public void Only_the_newest_Session_is_shown()
     {
-        registry.SnapshotReceived("c1", NewSnapshot(Guid.NewGuid()));
-        registry.SnapshotReceived("c2", NewSnapshot(Guid.NewGuid(), "Other"));
+        registry.SnapshotReceived("c1", NewSnapshot(Id("aaaa"), "MyApp"));
+        registry.SnapshotReceived("c2", NewSnapshot(Id("bbbb"), "Other", Runtime.Server));
 
         var page = Render<Home>();
 
-        Assert.NotEmpty(page.FindAll("[data-test=pick-a-session]"));
-        Assert.Empty(page.FindAll("[data-test=status-dot]"));
-    }
-
-    [Fact]
-    public void Picking_a_Session_selects_it()
-    {
-        registry.SnapshotReceived("c1", NewSnapshot(Id("aaaa")));
-        registry.SnapshotReceived("c2", NewSnapshot(Id("bbbb"), "Other"));
-        var page = Render<Home>();
-
-        SelectSession(page, Id("bbbb"));
-
-        Assert.Equal(Id("bbbb").ToString(), SelectedSession(page));
-        Assert.Empty(page.FindAll("[data-test=pick-a-session]"));
+        Assert.Equal("Other · Server · bbbb", SessionLabel(page));
     }
 
     [Fact]
@@ -113,27 +96,28 @@ public class HomePageTests : BunitContext
         var page = Render<Home>();
 
         registry.SnapshotReceived("c1", NewSnapshot(Id("3f2a")));
-        page.WaitForAssertion(() => Assert.Equal(["● MyApp · WebAssembly · 3f2a"], Options(page)));
+        page.WaitForAssertion(() => Assert.Equal("MyApp · WebAssembly · 3f2a", SessionLabel(page)));
 
         registry.ConnectionClosed("c1");
-        page.WaitForAssertion(() => Assert.Equal(["○ MyApp · WebAssembly · 3f2a"], Options(page)));
-        Assert.NotNull(page.Find("[data-test=status-dot][data-status=disconnected]"));
+        page.WaitForAssertion(() => Assert.Equal("disconnected", Status(page)));
 
         registry.Clear(Id("3f2a"));
         page.WaitForAssertion(() => Assert.NotNull(page.Find("[data-test=waiting]")));
     }
 
     [Fact]
-    public void A_reloaded_app_is_followed()
+    public void A_new_Session_replaces_the_one_shown_whether_connected_or_not()
     {
         registry.SnapshotReceived("c1", NewSnapshot(Id("aaaa")));
         var page = Render<Home>();
 
-        registry.ConnectionClosed("c1");
-        registry.SnapshotReceived("c2", NewSnapshot(Id("bbbb")));
+        registry.SnapshotReceived("c2", NewSnapshot(Id("bbbb"), "Other"));
+        page.WaitForAssertion(() => Assert.Equal("Other · WebAssembly · bbbb", SessionLabel(page)));
 
-        page.WaitForAssertion(() =>
-            Assert.Equal(Id("bbbb").ToString(), SelectedSession(page)));
+        registry.ConnectionClosed("c2");
+        registry.SnapshotReceived("c3", NewSnapshot(Id("cccc")));
+        page.WaitForAssertion(() => Assert.Equal("MyApp · WebAssembly · cccc", SessionLabel(page)));
+        Assert.Equal("connected", Status(page));
     }
 
     private string[] Features(IRenderedComponent<Home> page) =>
@@ -155,11 +139,8 @@ public class HomePageTests : BunitContext
     }
 
     [Fact]
-    public void Without_a_selected_Session_the_Feature_picker_is_disabled_and_empty()
+    public void Without_a_Session_the_Feature_picker_is_disabled_and_empty()
     {
-        registry.SnapshotReceived("c1", NewSnapshot(Guid.NewGuid()));
-        registry.SnapshotReceived("c2", NewSnapshot(Guid.NewGuid(), "Other"));
-
         var page = Render<Home>();
 
         Assert.True(page.Find("[data-test=feature-picker]").HasAttribute("disabled"));
@@ -182,17 +163,14 @@ public class HomePageTests : BunitContext
     public void The_picked_Feature_is_kept_across_the_Host_apps_Sessions_that_have_it_in_either_Runtime()
     {
         registry.SnapshotReceived("c1", NewSnapshot(Id("aaaa"), features: ["Auth", "Counter"]));
-        registry.SnapshotReceived("c2", NewSnapshot(Id("bbbb"), features: ["Basket"]));
-        registry.SnapshotReceived("c3", NewSnapshot(Id("cccc"), runtime: Runtime.Server, features: ["Auth", "Counter", "Weather"]));
         var page = Render<Home>();
-        SelectSession(page, Id("aaaa"));
         SelectFeature(page, "Counter");
 
-        SelectSession(page, Id("bbbb"));
-        Assert.Equal("Basket", SelectedFeature(page));
+        registry.SnapshotReceived("c2", NewSnapshot(Id("bbbb"), "Other", features: ["Basket"]));
+        page.WaitForAssertion(() => Assert.Equal("Basket", SelectedFeature(page)));
 
-        SelectSession(page, Id("cccc"));
-        Assert.Equal("Counter", SelectedFeature(page));
+        registry.SnapshotReceived("c3", NewSnapshot(Id("cccc"), runtime: Runtime.Server, features: ["Auth", "Counter", "Weather"]));
+        page.WaitForAssertion(() => Assert.Equal("Counter", SelectedFeature(page)));
     }
 
     [Fact]
@@ -207,7 +185,7 @@ public class HomePageTests : BunitContext
 
         page.WaitForAssertion(() =>
         {
-            Assert.Equal(Id("bbbb").ToString(), SelectedSession(page));
+            Assert.Equal("MyApp · WebAssembly · bbbb", SessionLabel(page));
             Assert.Equal("Counter", SelectedFeature(page));
         });
     }
@@ -312,23 +290,40 @@ public class HomePageTests : BunitContext
     }
 
     [Fact]
-    public void Clicking_an_older_row_selects_it_and_switching_Session_follows_the_newest_again()
+    public void Clicking_an_older_row_selects_it_and_a_Replace_resumes_Follow_mode()
     {
         registry.SnapshotReceived("c1", NewSnapshot(Id("aaaa")));
-        registry.SnapshotReceived("c2", NewSnapshot(Id("bbbb"), "Other"));
         Dispatch("c1", Id("aaaa"), 1, "App.A");
         Dispatch("c1", Id("aaaa"), 2, "App.B");
         var page = Render<Home>();
-        SelectSession(page, Id("aaaa"));
 
         page.FindAll("[data-test=action-row]")[0].Click();
         Assert.Equal("A", SelectedRow(page));
 
-        SelectSession(page, Id("bbbb"));
+        registry.SnapshotReceived("c2", NewSnapshot(Id("bbbb")));
+        page.WaitForAssertion(() => Assert.Equal("MyApp · WebAssembly · bbbb", SessionLabel(page)));
         Assert.Null(SelectedRow(page));
 
-        SelectSession(page, Id("aaaa"));
-        Assert.Equal("B", SelectedRow(page));
+        Dispatch("c2", Id("bbbb"), 1, "App.C");
+        page.WaitForAssertion(() => Assert.Equal("C", SelectedRow(page)));
+    }
+
+    [Fact]
+    public void A_Replace_keeps_the_filter_and_changed_only()
+    {
+        registry.SnapshotReceived("c1", NewSnapshot(Id("aaaa"), features: ["Counter"]));
+        Dispatch("c1", Id("aaaa"), 1, "App.Increment", "Counter");
+        var page = Render<Home>();
+        page.Find("[data-test=action-filter]").Input("incr");
+        page.Find("[data-test=changed-only]").Change(true);
+
+        registry.SnapshotReceived("c2", NewSnapshot(Id("bbbb"), features: ["Counter"]));
+        Dispatch("c2", Id("bbbb"), 1, "App.Increment", "Counter");
+        Dispatch("c2", Id("bbbb"), 2, "App.Reset");
+        Dispatch("c2", Id("bbbb"), 3, "App.Increment");
+
+        page.WaitForAssertion(() => Assert.Equal(["Increment"], Rows(page)));
+        Assert.Equal("incr", page.Find("[data-test=action-filter]").GetAttribute("value"));
     }
 
     [Fact]
@@ -581,11 +576,9 @@ public class HomePageTests : BunitContext
     public void Expand_and_collapse_choices_belong_to_the_Feature_and_survive_changing_Action_and_Session()
     {
         registry.SnapshotReceived("c1", Nested(Id("aaaa"), "MyApp", "Auth", "Counter"));
-        registry.SnapshotReceived("c2", Nested(Id("bbbb"), "Other", "Counter"));
         registry.ActionsReceived("c1", [new ActionRecorded(Id("aaaa"), 1, Timestamp, "App.Increment", "{}",
             [new FeatureState("Counter", "App.CounterState", """{"a":{"b":{"c":2}}}""")])]);
         var page = Render<Home>();
-        SelectSession(page, Id("aaaa"));
         SelectFeature(page, "Counter");
 
         page.Find("[data-test=state] [data-test=toggle][data-path='$.a.b']").Click();
@@ -600,7 +593,8 @@ public class HomePageTests : BunitContext
         page.Find("[data-test=action-row]").Click();
         Assert.True(Open(page, "$.a.b"));
 
-        SelectSession(page, Id("bbbb"));
+        registry.SnapshotReceived("c2", Nested(Id("bbbb"), "MyApp", "Counter"));
+        page.WaitForAssertion(() => Assert.Equal("MyApp · Server · bbbb", SessionLabel(page)));
         Assert.True(Open(page, "$.a.b"));
     }
 
@@ -641,11 +635,9 @@ public class HomePageTests : BunitContext
     public void The_tab_choice_survives_changing_Action_Feature_and_Session()
     {
         registry.SnapshotReceived("c1", NewSnapshot(Id("aaaa"), "MyApp", features: ["Auth", "Counter"]));
-        registry.SnapshotReceived("c2", NewSnapshot(Id("bbbb"), "Other", features: ["Counter"]));
         Dispatch("c1", Id("aaaa"), 1, "App.Increment", "Counter");
         Dispatch("c1", Id("aaaa"), 2, "App.Increment", "Counter");
         var page = Render<Home>();
-        SelectSession(page, Id("aaaa"));
         ShowTab(page, "Diff");
 
         page.FindAll("[data-test=action-row]")[0].Click();
@@ -654,7 +646,8 @@ public class HomePageTests : BunitContext
         SelectFeature(page, "Auth");
         Assert.Equal("Diff", SelectedTab(page));
 
-        SelectSession(page, Id("bbbb"));
+        registry.SnapshotReceived("c2", NewSnapshot(Id("bbbb"), "Other", features: ["Counter"]));
+        page.WaitForAssertion(() => Assert.Equal("Other · WebAssembly · bbbb", SessionLabel(page)));
         Assert.Equal("Diff", SelectedTab(page));
     }
 
@@ -827,12 +820,9 @@ public class HomePageTests : BunitContext
     public void Expanding_shows_the_Payload_as_a_tree_and_stays_expanded_across_Actions_and_Sessions()
     {
         registry.SnapshotReceived("c1", NewSnapshot(Id("aaaa")));
-        registry.SnapshotReceived("c2", NewSnapshot(Id("bbbb"), "Other"));
         DispatchPayload(Id("aaaa"), 1, "App.Rename", """{"name":"a"}""");
         DispatchPayload(Id("aaaa"), 2, "App.Rename", """{"name":"b"}""");
-        registry.ActionsReceived("c2", [new ActionRecorded(Id("bbbb"), 1, Timestamp, "App.Other", """{"x":1}""", [])]);
         var page = Render<Home>();
-        SelectSession(page, Id("aaaa"));
 
         TogglePayload(page);
         var toggle = page.Find("[data-test=payload-toggle]");
@@ -844,11 +834,13 @@ public class HomePageTests : BunitContext
         page.FindAll("[data-test=action-row]")[0].Click();
         Assert.Equal(["\"a\""], PayloadValues(page));
 
-        SelectSession(page, Id("bbbb"));
-        Assert.Equal(["1"], PayloadValues(page));
+        registry.SnapshotReceived("c2", NewSnapshot(Id("bbbb"), "Other"));
+        registry.ActionsReceived("c2", [new ActionRecorded(Id("bbbb"), 1, Timestamp, "App.Other", """{"x":1}""", [])]);
+        page.WaitForAssertion(() => Assert.Equal(["1"], PayloadValues(page)));
 
         TogglePayload(page);
-        Assert.Empty(page.FindAll("[data-test=payload-tree]"));
+        // The click can queue behind the Replace's throttled render.
+        page.WaitForAssertion(() => Assert.Empty(page.FindAll("[data-test=payload-tree]")));
         Assert.Equal("""{"x":1}""", PayloadLine(page));
     }
 
@@ -919,22 +911,18 @@ public class HomePageTests : BunitContext
     private static bool ClearEnabled(IRenderedComponent<Home> page) => !page.Find("[data-test=clear]").HasAttribute("disabled");
 
     [Fact]
-    public void Clear_is_disabled_without_a_selected_Session_or_with_nothing_to_clear()
+    public void Clear_is_disabled_with_nothing_to_clear()
     {
         registry.SnapshotReceived("c1", NewSnapshot(Id("aaaa")));
-        registry.SnapshotReceived("c2", NewSnapshot(Id("bbbb"), "Other"));
 
         var page = Render<Home>();
-        Assert.False(ClearEnabled(page)); // none picked
-
-        SelectSession(page, Id("aaaa"));
         Assert.False(ClearEnabled(page)); // connected, empty History
 
         Dispatch("c1", Id("aaaa"), 1, "App.Increment", "Counter");
         page.WaitForAssertion(() => Assert.True(ClearEnabled(page)));
 
-        SelectSession(page, Id("bbbb"));
-        Assert.False(ClearEnabled(page)); // connected, empty History
+        registry.SnapshotReceived("c2", NewSnapshot(Id("bbbb"), "Other"));
+        page.WaitForAssertion(() => Assert.False(ClearEnabled(page))); // Replaced: connected, empty History
 
         registry.ConnectionClosed("c2");
         page.WaitForAssertion(() => Assert.True(ClearEnabled(page))); // disconnected, empty History: can be removed
@@ -961,7 +949,7 @@ public class HomePageTests : BunitContext
 
         page.Find("[data-test=clear-confirm]").Click();
         Assert.Empty(page.FindAll("[data-test=clear-prompt]"));
-        Assert.Equal(Id("aaaa").ToString(), SelectedSession(page));
+        Assert.Equal("MyApp · WebAssembly · aaaa", SessionLabel(page));
         Assert.NotNull(page.Find("[data-test=no-actions]"));
         var state = page.Find("[role=tabpanel]").TextContent;
         Assert.Contains("· current", state);
@@ -973,20 +961,20 @@ public class HomePageTests : BunitContext
     }
 
     [Fact]
-    public void Clearing_a_disconnected_Session_removes_it()
+    public void Clearing_a_disconnected_Session_removes_it_and_the_Viewer_waits_for_a_Host_app()
     {
         registry.SnapshotReceived("c1", NewSnapshot(Id("aaaa")));
-        registry.SnapshotReceived("c2", NewSnapshot(Id("bbbb"), "Other"));
+        Dispatch("c1", Id("aaaa"), 1, "App.Increment", "Counter");
         registry.ConnectionClosed("c1");
         var page = Render<Home>();
-        SelectSession(page, Id("aaaa"));
 
         OpenClear(page);
         Assert.Equal("Remove disconnected Session MyApp · aaaa?", ClearQuestion(page));
 
         page.Find("[data-test=clear-confirm]").Click();
-        Assert.Equal(["● Other · WebAssembly · bbbb"], Options(page));
-        Assert.Equal(Id("bbbb").ToString(), SelectedSession(page)); // the only one left
+        Assert.Contains("Waiting for a Host app to connect…", page.Find("[data-test=waiting]").TextContent);
+        Assert.NotNull(page.Find("[data-test=setup-snippet]"));
+        Assert.Empty(page.FindAll("[data-test=session-label]"));
     }
 
     [Fact]
@@ -1052,22 +1040,22 @@ public class HomePageTests : BunitContext
     }
 
     [Fact]
-    public void Selecting_another_Session_cancels_the_prompt()
+    public void A_Replace_cancels_the_prompt()
     {
         registry.SnapshotReceived("c1", NewSnapshot(Id("aaaa")));
-        registry.SnapshotReceived("c2", NewSnapshot(Id("bbbb"), "Other"));
         Dispatch("c1", Id("aaaa"), 1, "App.Increment", "Counter");
         var page = Render<Home>();
-        SelectSession(page, Id("aaaa"));
         OpenClear(page);
 
-        SelectSession(page, Id("bbbb"));
+        registry.SnapshotReceived("c2", NewSnapshot(Id("bbbb"), "Other"));
+        Dispatch("c2", Id("bbbb"), 1, "App.Increment", "Counter");
 
+        page.WaitForAssertion(() => Assert.Equal("Other · WebAssembly · bbbb", SessionLabel(page)));
         Assert.Empty(page.FindAll("[data-test=clear-prompt]"));
     }
 
     [Fact]
-    public void Following_a_reloaded_app_cancels_the_prompt()
+    public void Replacing_a_disconnected_Session_cancels_the_prompt()
     {
         registry.SnapshotReceived("c1", NewSnapshot(Id("aaaa")));
         registry.ConnectionClosed("c1");
@@ -1076,7 +1064,7 @@ public class HomePageTests : BunitContext
 
         registry.SnapshotReceived("c2", NewSnapshot(Id("bbbb")));
 
-        page.WaitForAssertion(() => Assert.Equal(Id("bbbb").ToString(), SelectedSession(page)));
+        page.WaitForAssertion(() => Assert.Equal("MyApp · WebAssembly · bbbb", SessionLabel(page)));
         Assert.Empty(page.FindAll("[data-test=clear-prompt]"));
     }
 

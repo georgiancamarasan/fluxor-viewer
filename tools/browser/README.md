@@ -20,9 +20,9 @@ node fake-session.mjs [--url http://localhost:5299] [--actions 5000] [--batch 1]
 `--resync-every N` drops 3 Actions after every N sent and reports them in a Snapshot, so the Viewer records a Resync;
 it only drops at the start of a batch, so with `--batch` above 1 it fires at the first batch boundary after each N.
 
-`auto-sample.mjs` checks `samples/AutoSample` against a running Viewer (MW-8): one Server Session on the first visit
-(none from prerendering), a WebAssembly Session after the reload, the Server one disconnected within 10 s, the Viewer's
-picker following it, and no console errors (e.g. CORS). Run it once per launch profile, since the `https` profile
+`auto-sample.mjs` checks `samples/AutoSample` against a running Viewer (MW-8, UI-15): a Server Session on the first
+visit that no prerender Session replaces, a WebAssembly Session in its place after the reload that stays when the Server
+circuit ends, and no console errors (e.g. CORS). Run it once per launch profile, since the `https` profile
 redirects http to https. `--app <AppName>` checks another InteractiveAuto Host app instead, such as a fresh
 `dotnet new blazor --interactivity Auto` app set up by following the root README (PK-5):
 

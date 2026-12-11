@@ -55,10 +55,10 @@ public sealed record ResyncRow(ResyncEntry Resync) : ListRow
 /// The rows one Viewer tab's Action list shows, which row it has selected, and follow mode.
 /// </summary>
 /// <remarks>
-/// The filter and the "changed only" toggle belong to the tab and survive switching Session; they hide Actions only,
+/// The filter and the "changed only" toggle belong to the tab and survive a Replace; they hide Actions only,
 /// never Resyncs. The selection is by entry Id (a Sequence may appear more than once) and kept while its row is
 /// hidden. While following, it's the newest visible row; selecting any other row pauses follow mode, and losing the
-/// selection (switching Session, the entry leaving the History) resumes it.
+/// selection (a Replace, the entry leaving the History) resumes it.
 /// </remarks>
 public sealed class ActionList
 {
@@ -97,7 +97,7 @@ public sealed class ActionList
         }
     }
 
-    /// <summary>Every Action in the selected Session, shown or not. Resyncs don't count.</summary>
+    /// <summary>Every Action in the Session, shown or not. Resyncs don't count.</summary>
     public int ActionCount { get; private set; }
 
     /// <summary>The Actions the filter and toggle leave visible; 0 means none match, though Resync rows may still show.</summary>
@@ -176,7 +176,7 @@ public sealed class ActionList
         Refilter();
     }
 
-    /// <summary>Re-reads the selected Session (null when none) and Feature.</summary>
+    /// <summary>Re-reads the Session (null when the Viewer holds none) and Feature.</summary>
     public void Update(ReceivedSession? session, string? selectedFeature)
     {
         if (session?.SessionId != sessionId)

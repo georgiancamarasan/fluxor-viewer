@@ -11,14 +11,13 @@ internal static class Usage
     /// <summary>The help text.</summary>
     public static string Text =>
         $"""
-        Usage: fluxor-viewer [--port N] [--history N] [--disconnected N]
+        Usage: fluxor-viewer [--port N] [--history N]
 
         Starts the Fluxor Viewer on http://localhost, reachable from this machine only.
 
         Options:
-          --port N          The port to listen on, from 1 to 65535. Default: {ViewerPort.Default.Value}.
-          --history N       The most entries kept in each Session's History, at least 1. Default: {HistoryLimit.Default.Value}.
-          --disconnected N  The most disconnected Sessions kept, at least 0. Default: {DisconnectedSessionLimit.Default.Value}.
-          -h, --help        Show this help.
+          --port N     The port to listen on, from 1 to 65535. Default: {ViewerPort.Default.Value}.
+          --history N  The most entries kept in each Session's History, at least 1. Default: {HistoryLimit.Default.Value}.
+          -h, --help   Show this help.
         """;
 }

@@ -72,7 +72,7 @@ builder.Services.AddAppFluxor(builder.HostEnvironment.IsDevelopment());
 
 ### 5. Run your app
 
-Run the app as usual and open it. The Viewer shows a Session for it and its Actions as you use the page. In an InteractiveAuto app the first visit runs on a Server circuit; once WebAssembly has downloaded, a reload shows a second Session from WebAssembly.
+Run the app as usual and open it. The Viewer shows a Session for it and its Actions as you use the page. In an InteractiveAuto app the first visit runs on a Server circuit; once WebAssembly has downloaded, a reload shows a new Session from WebAssembly in its place.
 
 Nothing showing up? See [Troubleshooting](#troubleshooting).
 
@@ -98,7 +98,7 @@ With `Enabled` false, `UseFluxorViewer` registers nothing: no connection, no ser
 | `MaxValueSize` | 8 MB | A large Payload or Feature state shows as a Serialisation error naming its size. Up to 32 MB, the largest message the Viewer accepts. |
 | `IgnoreAction(predicate)` | none | An Action fires so often it drowns out the rest, e.g. `v.IgnoreAction(a => a is TimerTickAction)`. Its state changes are reported with the next reported Action. |
 
-The Viewer's own options are listed by `fluxor-viewer --help`: `--port` (default 5299), `--history` (entries kept per Session, default 1000) and `--disconnected` (disconnected Sessions kept, default 10). If you change `--port`, change `ServerUrl` to match.
+The Viewer's own options are listed by `fluxor-viewer --help`: `--port` (default 5299) and `--history` (entries kept per Session, default 1000). If you change `--port`, change `ServerUrl` to match. The Viewer shows one Session at a time: the newest Session to connect replaces the one shown, so to watch two Host apps at once, run a second Viewer on another `--port`.
 
 ## Updating
 
@@ -133,7 +133,7 @@ The Viewer logs the Sessions it rejects to its own console.
 
 - **`Enabled` is false in this environment.** Check that the app runs in Development: `ASPNETCORE_ENVIRONMENT=Development` for the server. WebAssembly takes its environment from the server that hosts it.
 - **The Viewer isn't running,** or it's on another port. `fluxor-viewer` prints its URL on start; `ServerUrl` must match it.
-- **The Session is there but not selected.** The Viewer selects a Session by itself only while there's one; with several, pick yours from the Session list in its toolbar.
+- **Another app, or another tab, connected after yours.** The Viewer shows only the newest Session, and one it replaced doesn't come back until the Viewer restarts. Reload your app's page to start a new Session, or run a second Viewer on another `--port` for the other app.
 
 Actions dispatched before the Viewer is reachable are kept (up to `BufferSize`) and sent once it connects.
 

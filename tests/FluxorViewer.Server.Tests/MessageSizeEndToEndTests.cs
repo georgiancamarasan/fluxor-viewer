@@ -32,8 +32,8 @@ public class MessageSizeEndToEndTests(Viewer viewer) : IClassFixture<Viewer>
     private async Task<Guid> StartSession(ServiceProvider provider, string appName)
     {
         await provider.GetRequiredService<IStore>().InitializeAsync();
-        await Wait.Until(() => viewer.Registry.GetSessions().Any(s => s.AppName == appName));
-        return viewer.Registry.GetSessions().Single(s => s.AppName == appName).SessionId;
+        await Wait.Until(() => viewer.Registry.GetSession()?.AppName == appName);
+        return viewer.Registry.GetSession()!.SessionId;
     }
 
     /// <summary>Dispatches <paramref name="count"/> Notes of <paramref name="length"/> characters each.</summary>
@@ -68,8 +68,8 @@ public class MessageSizeEndToEndTests(Viewer viewer) : IClassFixture<Viewer>
 
         await using var up = new Viewer(down.BaseAddress.Port);
 
-        await Wait.Until(() => up.Registry.GetSessions().Any(s => s.AppName == "Backlog" &&
-            s.Actions.Count(a => a.ActionType == typeof(NoteAction).FullName) == 8));
+        await Wait.Until(() => up.Registry.GetSession() is { AppName: "Backlog" } session &&
+            session.Actions.Count(a => a.ActionType == typeof(NoteAction).FullName) == 8);
     }
 }
 

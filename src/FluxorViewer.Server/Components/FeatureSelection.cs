@@ -6,16 +6,16 @@ namespace FluxorViewer.Server.Components;
 /// <remarks>
 /// The developer's last explicit pick for each Host app is remembered by name across that app's Sessions, whatever their
 /// Runtime (UI-13). When the current Session doesn't have it, its first Feature is selected instead, without forgetting
-/// the pick, so returning to a Session that has it selects it again. <see cref="Update"/> is given the full list each time, like <see cref="SessionSelection"/>.
+/// the pick, so returning to a Session that has it selects it again. <see cref="Update"/> is given the full list each time.
 /// </remarks>
 public sealed class FeatureSelection
 {
     private readonly Dictionary<string, string> picks = [];
 
-    /// <summary>The selected Session's Feature names, alphabetically ignoring case.</summary>
+    /// <summary>The Session's Feature names, alphabetically ignoring case.</summary>
     public IReadOnlyList<string> Features { get; private set; } = [];
 
-    /// <summary>The Feature to show; null when the selected Session has no Features or none is selected.</summary>
+    /// <summary>The Feature to show; null when the Session has no Features or none is selected.</summary>
     public string? Selected { get; private set; }
 
     /// <summary>The developer picked a Feature in a Session of the Host app named <paramref name="appName"/>.</summary>
@@ -33,7 +33,7 @@ public sealed class FeatureSelection
     }
 
     /// <summary>
-    /// Applies the selection rules to the selected Session's Host app and Features (null and none when no Session is
+    /// Applies the selection rules to the Session's Host app and Features (null and none when no Session is
     /// selected).
     /// </summary>
     public void Update(string? appName, IEnumerable<string> featureNames)

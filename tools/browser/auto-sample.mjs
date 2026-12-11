@@ -3,10 +3,10 @@
 // --app checks another InteractiveAuto Host app reporting under that AppName instead, e.g. the README walked through on a
 // fresh `dotnet new blazor --interactivity Auto` app (PK-5).
 //
-// Checks samples/AutoSample against a running Viewer (MW-8): the first visit makes exactly one connected
-// AutoSample · Server Session (none from prerendering); once WebAssembly has downloaded, a reload makes an
-// AutoSample · WebAssembly Session, the Server Session shows disconnected within 10 s, and the Viewer's picker follows
-// the reload. Fails on any console error in the sample (e.g. CORS). Exits 0 when every check passes, 1 otherwise.
+// Checks samples/AutoSample against a running Viewer (MW-8, UI-15): the first visit shows a connected
+// AutoSample · Server Session that stays (none from prerendering replaces it); once WebAssembly has downloaded, a reload
+// shows a connected AutoSample · WebAssembly Session in its place, which stays when the Server circuit ends. Fails on
+// any console error in the sample (e.g. CORS). Exits 0 when every check passes, 1 otherwise.
 import { chromium } from "playwright";
 
 const args = process.argv.slice(2);
@@ -36,18 +36,19 @@ async function until(condition, ms) {
 
 const browser = await chromium.launch();
 try {
-    // The Viewer, watched in its own page. Option labels read "● AutoSample · Server · 3f2a".
+    // The Viewer, watched in its own page. It shows one Session, labelled "AutoSample · Server · 3f2a".
     const viewer = await browser.newPage();
     await viewer.goto(viewerUrl, { waitUntil: "networkidle" });
-    const sessions = async () => (await viewer.locator("[data-test=session-option]").evaluateAll(options =>
-        options.map(o => ({ id: o.value, label: o.textContent.trim() })))).map(s => ({
-            ...s,
-            connected: s.label.startsWith("●"),
-            app: s.label.slice(2).split(" · ")[0],
-            runtime: s.label.split(" · ")[1],
-        }));
-    const before = new Set((await sessions()).map(s => s.id));
-    const newSessions = async () => (await sessions()).filter(s => !before.has(s.id));
+    const shown = async () => {
+        if (await viewer.locator("[data-test=session-label]").count() === 0)
+            return null;
+        const label = (await viewer.locator("[data-test=session-label]").textContent()).trim();
+        const [app, runtime, shortId] = label.split(" · ");
+        const connected = (await viewer.locator("[data-test=status-dot]").getAttribute("data-status")) === "connected";
+        return { label, app, runtime, shortId, connected };
+    };
+    const before = (await shown())?.label;
+    const isNew = session => session && session.label !== before;
 
     // The sample, in a fresh context so WebAssembly isn't cached yet and the first visit runs on a Server circuit.
     const context = await browser.newContext({ ignoreHTTPSErrors: true });
@@ -59,27 +60,24 @@ try {
 
     console.log(`Sample ${sampleUrl}, Viewer ${viewerUrl}`);
     await sample.goto(sampleUrl, { waitUntil: "networkidle" });
-    const server = await until(async () => (await newSessions()).find(s => s.connected && s.runtime === "Server"), 15_000);
+    const server = await until(async () => { const s = await shown(); return isNew(s) && s.connected && s.runtime === "Server" ? s : null; }, 15_000);
     check(server?.app === appName, `first visit: a connected ${appName} · Server Session (${server?.label ?? "none"})`);
-    await new Promise(r => setTimeout(r, 2_000)); // Give a stray prerender Session time to show up.
-    const first = await newSessions();
-    check(first.length === 1, `first visit: exactly one new Session (${first.map(s => s.label).join(", ") || "none"})`);
+    await new Promise(r => setTimeout(r, 2_000)); // Give a stray prerender Session time to replace it.
+    const first = await shown();
+    check(first?.label === server?.label, `first visit: no other Session replaces it (${first?.label ?? "none"})`);
 
     if (server) {
-        await viewer.selectOption("[data-test=session-picker]", server.id);
         await webAssemblyDownloaded;
         await sample.waitForLoadState("networkidle");
         await sample.reload({ waitUntil: "networkidle" });
 
-        const webAssembly = await until(async () => (await newSessions()).find(s => s.connected && s.runtime === "WebAssembly"), 30_000);
-        check(webAssembly?.app === appName, `reload: a connected ${appName} · WebAssembly Session (${webAssembly?.label ?? "none"})`);
-        const serverGone = await until(async () => (await newSessions()).some(s => s.id === server.id && !s.connected), 10_000);
-        check(serverGone, "reload: the Server Session shows disconnected within 10 s");
-        const extra = (await newSessions()).filter(s => s.id !== server.id && s.id !== webAssembly?.id);
-        check(extra.length === 0, `reload: no other new Sessions (${extra.map(s => s.label).join(", ") || "none"})`);
+        const webAssembly = await until(async () => { const s = await shown(); return s?.connected && s.runtime === "WebAssembly" ? s : null; }, 30_000);
+        check(webAssembly?.app === appName, `reload: a connected ${appName} · WebAssembly Session replaces it (${webAssembly?.label ?? "none"})`);
         if (webAssembly) {
-            const followed = await until(async () => (await viewer.inputValue("[data-test=session-picker]")) === webAssembly.id, 5_000);
-            check(followed, "reload: the Viewer's picker follows to the WebAssembly Session");
+            await new Promise(r => setTimeout(r, 10_000)); // The Server circuit ends meanwhile; its close is ignored.
+            const after = await shown();
+            check(after?.label === webAssembly.label && after.connected,
+                `reload: the WebAssembly Session stays shown, connected, after the Server circuit ends (${after?.label ?? "none"})`);
         }
     }
 

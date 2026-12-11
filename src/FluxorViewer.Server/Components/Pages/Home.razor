@@ -1,4 +1,4 @@
-@* The Viewer's one page: toolbar, a resizable Action list and the State and Diff tabs for the selected Session, kept up to date from the registry. *@
+@* The Viewer's one page: toolbar, a resizable Action list and the State and Diff tabs for the Session the Viewer holds, kept up to date from the registry. *@
 @page "/"
 @implements IAsyncDisposable
 @inject SessionRegistry Registry
@@ -9,15 +9,16 @@
 
 <div class="flex h-screen flex-col">
     <header class="flex flex-wrap items-center gap-4 border-b border-zinc-200 px-4 py-2 dark:border-zinc-800">
-        <SessionPicker Sessions="sessions" Selected="selection.Selected" SelectedChanged="Select"
-                       ForgottenBeyond="Registry.ForgottenBeyond" />
+        @if (session is not null)
+        {
+            <SessionLabel Session="session" />
+        }
         <FeaturePicker Features="features.Features" HasSession="FeatureSession is not null"
                        Selected="@features.Selected" SelectedChanged="SelectFeature" />
-        <ClearButton Session="SelectedSession" Cleared="Clear" />
-        <ClearDisconnectedButton Sessions="sessions" Cleared="ClearDisconnected" />
+        <ClearButton Session="session" Cleared="Clear" />
     </header>
 
-    @if (sessions.Count == 0)
+    @if (session is null)
     {
         <Waiting />
     }
@@ -30,60 +31,45 @@
     {
         <main class="flex min-h-0 flex-1">
             <section class="action-list-column relative flex min-h-0 shrink-0 flex-col border-r border-zinc-200 dark:border-zinc-800">
-                @if (selection.Selected is null)
-                {
-                    <div class="pane"><PickASession /></div>
-                }
-                else
-                {
-                    <ActionListPane List="actions" HasFeature="features.Selected is not null" SelectedChanged="StateHasChanged"
-                                    DiscardedBeyond="SelectedSession?.DiscardedBeyond" />
-                }
+                <ActionListPane List="actions" HasFeature="features.Selected is not null" SelectedChanged="StateHasChanged"
+                                DiscardedBeyond="session.DiscardedBeyond" />
                 @* UI-14: dragging and the double-click reset happen in Home.razor.js, without a round trip per move. *@
                 <div class="action-list-resizer" role="separator" aria-orientation="vertical" aria-label="Resize the Action list"
                      title="Drag to resize · double-click to reset" data-test="action-list-resizer"></div>
             </section>
             <section class="flex min-h-0 min-w-0 flex-1 flex-col">
-                @if (selection.Selected is null)
+                @if (actions.Selected is ActionEntry action)
                 {
-                    <div class="pane"><PickASession /></div>
+                    <PayloadStrip Action="action" @bind-Expanded="pane.PayloadExpanded" Toggles="pane.PayloadChoices.For(action.ActionType)" />
                 }
-                else
-                {
-                    @if (actions.Selected is ActionEntry action)
+                <div class="flex gap-1 border-b border-zinc-200 px-4 dark:border-zinc-800" role="tablist" aria-label="Right pane" data-test="tabs">
+                    @foreach (var tab in Enum.GetValues<RightTab>())
                     {
-                        <PayloadStrip Action="action" @bind-Expanded="pane.PayloadExpanded" Toggles="pane.PayloadChoices.For(action.ActionType)" />
+                        var selected = tab == pane.Tab;
+                        <button class="-mb-px border-b-2 px-3 py-2 text-sm @(selected ? "border-sky-600 text-zinc-900 dark:border-sky-400 dark:text-zinc-100" : "border-transparent text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100")"
+                                role="tab" aria-selected="@(selected ? "true" : "false")" data-test="tab" @onclick="() => pane.Tab = tab">@tab</button>
                     }
-                    <div class="flex gap-1 border-b border-zinc-200 px-4 dark:border-zinc-800" role="tablist" aria-label="Right pane" data-test="tabs">
-                        @foreach (var tab in Enum.GetValues<RightTab>())
-                        {
-                            var selected = tab == pane.Tab;
-                            <button class="-mb-px border-b-2 px-3 py-2 text-sm @(selected ? "border-sky-600 text-zinc-900 dark:border-sky-400 dark:text-zinc-100" : "border-transparent text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100")"
-                                    role="tab" aria-selected="@(selected ? "true" : "false")" data-test="tab" @onclick="() => pane.Tab = tab">@tab</button>
-                        }
-                    </div>
-                    <div class="pane flex-1" role="tabpanel" aria-label="@pane.Tab">
-                        @if (pane.Tab == RightTab.Diff)
-                        {
-                            <DiffPane Feature="@features.Selected" Entry="actions.Selected" @bind-ShowUnchanged="pane.ShowUnchanged" />
-                        }
-                        else
-                        {
-                            <StatePane Feature="@features.Selected" Entry="actions.Selected" Current="SelectedSession?.Current ?? []"
-                                       Toggles="pane.StateChoices.For(features.Selected)" />
-                        }
-                    </div>
-                }
+                </div>
+                <div class="pane flex-1" role="tabpanel" aria-label="@pane.Tab">
+                    @if (pane.Tab == RightTab.Diff)
+                    {
+                        <DiffPane Feature="@features.Selected" Entry="actions.Selected" @bind-ShowUnchanged="pane.ShowUnchanged" />
+                    }
+                    else
+                    {
+                        <StatePane Feature="@features.Selected" Entry="actions.Selected" Current="session.Current"
+                                   Toggles="pane.StateChoices.For(features.Selected)" />
+                    }
+                </div>
             </section>
         </main>
     }
 </div>
 
 @code {
-    private readonly SessionSelection selection = new();
     private readonly FeatureSelection features = new();
     private readonly ActionList actions = new();
-    private IReadOnlyList<ReceivedSession> sessions = [];
+    private ReceivedSession? session;
     private readonly RightPaneState pane = new();
     private RenderThrottle? throttle;
     private CollocatedModule module = default!;
@@ -111,7 +97,7 @@
         await StartActionListResizingAsync();
         features.Restore(await LoadFeaturePicksAsync());
         picksLoaded = true;
-        UpdateSelectedSession();
+        UpdateSession();
         StateHasChanged();
     }
 
@@ -142,29 +128,13 @@
         }
     }
 
-    private void OnChanged(SessionChange change)
-    {
-        // Actions in other Sessions don't matter here. For the selected one they're re-read: a Snapshot for a
-        // still-connected Session raises no change of its own, and may have brought a different set of Features.
-        // Reading the selection off the render thread is safe: switching Session re-reads the registry itself, so an
-        // Action skipped here for a Session that was just being selected is still shown.
-        if (change is EntriesAppended && change.SessionId != selection.Selected)
-            return;
-        throttle?.Request();
-    }
+    // The registry raises changes only for the Session it holds, and for the one it Replaces.
+    private void OnChanged(SessionChange change) => throttle?.Request();
 
     private void Refresh()
     {
-        sessions = Registry.GetSessions();
-        selection.Update(sessions);
-        UpdateSelectedSession();
-    }
-
-    private void Select(Guid sessionId)
-    {
-        selection.Select(sessionId);
-        selection.Update(sessions);
-        UpdateSelectedSession();
+        session = Registry.GetSession();
+        UpdateSession();
     }
 
     // Re-read at once rather than waiting for the throttled SessionCleared, so the Clear shows without a delay here.
@@ -174,20 +144,13 @@
         Refresh();
     }
 
-    // Re-read at once, as for Clear.
-    private void ClearDisconnected()
-    {
-        Registry.ClearDisconnected();
-        Refresh();
-    }
-
     private async Task SelectFeature(string featureName)
     {
-        if (SelectedSession is not { } session)
+        if (session is not { } current)
             return;
-        features.Select(session.AppName, featureName);
-        UpdateSelectedSession();
-        await SaveFeaturePickAsync(session.AppName, featureName);
+        features.Select(current.AppName, featureName);
+        UpdateSession();
+        await SaveFeaturePickAsync(current.AppName, featureName);
     }
 
     // A pick that can't be stored is still kept in memory for this Viewer tab.
@@ -202,17 +165,15 @@
         }
     }
 
-    private ReceivedSession? SelectedSession => sessions.FirstOrDefault(s => s.SessionId == selection.Selected);
-
     // UI-13: the Session whose Features can be chosen from; none until the stored picks are loaded, so the first Feature
     // never shows only to be replaced.
-    private ReceivedSession? FeatureSession => picksLoaded ? SelectedSession : null;
+    private ReceivedSession? FeatureSession => picksLoaded ? session : null;
 
-    /// <summary>Re-reads what depends on the selected Session: its Features, then its Actions against the Feature.</summary>
-    private void UpdateSelectedSession()
+    /// <summary>Re-reads what depends on the Session: its Features, then its Actions against the Feature.</summary>
+    private void UpdateSession()
     {
         features.Update(FeatureSession?.AppName, FeatureSession?.Current.Keys ?? []);
-        actions.Update(SelectedSession, features.Selected);
+        actions.Update(session, features.Selected);
     }
 
     /// <summary>Stops listening to the registry and releases the page's JS module.</summary>

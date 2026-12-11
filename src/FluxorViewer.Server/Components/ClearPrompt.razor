@@ -1,4 +1,4 @@
-@* A Clear button with its inline prompt, shared by Clear and Clear disconnected: the owner says what to ask and acts on the confirmation. *@
+@* A Clear button with its inline prompt: the owner says what to ask and acts on the confirmation. *@
 
 @if (prompting)
 {
@@ -28,7 +28,7 @@ else
     /// <summary>What the prompt asks, following what Clear would do now.</summary>
     [Parameter] public string Question { get; set; } = "";
 
-    /// <summary>What Clear acts on, if it can change under the prompt (the selected Session); the prompt closes when it does.</summary>
+    /// <summary>What Clear acts on, if it can change under the prompt (the Session, when it's Replaced); the prompt closes when it does.</summary>
     [Parameter] public Guid? Subject { get; set; }
 
     /// <summary>The developer confirmed.</summary>
