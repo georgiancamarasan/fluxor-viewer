@@ -12,6 +12,10 @@ _Avoid_: Client, target, app (on its own)
 One running instance of a Fluxor store inside a host app (e.g. one Blazor Server circuit, or one browser tab running WebAssembly), as seen by the viewer.
 _Avoid_: Store, connection, client, app
 
+**Session start**:
+When a Session's store started in the Host app, by the Host app's clock; it tells a new Session from an older one, and doesn't change when the Session reconnects or is Cleared.
+_Avoid_: Connected at, connect time, created
+
 **Session status**:
 Whether the Viewer currently has a connection for a Session: *connected* or *disconnected*. Disconnected doesn't mean the Session has ended; it may reconnect, and the Viewer can't tell the difference.
 _Avoid_: Live, online, active, dead
