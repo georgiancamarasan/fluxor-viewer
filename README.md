@@ -16,7 +16,7 @@ cd fluxor-viewer
 tools/pack.sh
 ```
 
-This packs the Viewer tool and the middleware into `artifacts/packages/`. In PowerShell, run `tools/pack.ps1` instead.
+This packs the Viewer tool and the middleware into `artifacts/packages/`. In PowerShell, run `tools/pack.ps1` instead; with Python 3, `tools/pack.py`.
 
 ### 2. Install and start the Viewer
 
@@ -109,7 +109,7 @@ dotnet tool update -g fluxor-viewer --add-source /path/to/fluxor-viewer/artifact
 dotnet restore    # in your app: the floating version picks up the new middleware
 ```
 
-Every pack is a new `0.1.0-dev.<timestamp>` version, so restoring never gets a stale cached copy. `tools/pack.sh --clean` (or `tools/pack.ps1 -Clean`) packs plain `0.1.0`, which outranks every `-dev` build in the folder.
+Every pack is a new `0.1.0-dev.<timestamp>` version, so restoring never gets a stale cached copy. `tools/pack.sh --clean` (or `tools/pack.ps1 -Clean`, `tools/pack.py --clean`) packs plain `0.1.0`, which outranks every `-dev` build in the folder.
 
 ## Troubleshooting
 

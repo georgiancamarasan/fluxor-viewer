@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Usage: tools/pack.sh [--clean]
 #
+# tools/pack.ps1 and tools/pack.py are its PowerShell and Python twins; keep the three in step.
 # Packs FluxorViewer.Middleware, FluxorViewer.Protocol and the Viewer as the fluxor-viewer tool into
 # artifacts/packages/, the local feed (PK-3, PK-4).
 # All three get one -dev.<UTC timestamp> suffix, computed once here so Middleware's dependency names the Protocol

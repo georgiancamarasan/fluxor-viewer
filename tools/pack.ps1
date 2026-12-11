@@ -1,6 +1,6 @@
 # Usage: tools/pack.ps1 [-Clean]
 #
-# The PowerShell twin of tools/pack.sh, for Windows without Git Bash; keep the two in step.
+# The PowerShell twin of tools/pack.sh, for Windows without Git Bash; keep it, tools/pack.sh and tools/pack.py in step.
 # Packs FluxorViewer.Middleware, FluxorViewer.Protocol and the Viewer as the fluxor-viewer tool into
 # artifacts/packages/, the local feed (PK-3, PK-4).
 # All three get one -dev.<UTC timestamp> suffix, computed once here so Middleware's dependency names the Protocol
