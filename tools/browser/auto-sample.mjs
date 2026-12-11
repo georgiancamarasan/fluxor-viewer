@@ -36,7 +36,7 @@ async function until(condition, ms) {
 
 const browser = await chromium.launch();
 try {
-    // The Viewer, watched in its own page. It shows one Session, labelled "AutoSample · Server · 3f2a".
+    // The Viewer, watched in its own page. It shows one Session, labelled "AutoSample · Server · 3f2a · started 14:32".
     const viewer = await browser.newPage();
     await viewer.goto(viewerUrl, { waitUntil: "networkidle" });
     const shown = async () => {

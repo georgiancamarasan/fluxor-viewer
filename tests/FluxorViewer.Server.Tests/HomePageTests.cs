@@ -8,7 +8,7 @@ using Microsoft.JSInterop;
 
 namespace FluxorViewer.Server.Tests;
 
-// UI-1 to UI-8, UI-13, UI-15: the layout shell, the Session label (one Session, Replaced by the newest), the Feature picker (the pick kept per Host app), Action list, State and Diff tabs, payload strip and Clear, against a real registry.
+// UI-1 to UI-8, UI-13, UI-15, UI-16: the layout shell, the Session label (one Session, Replaced by the newest), the Feature picker (the pick kept per Host app), Action list, State and Diff tabs, payload strip and Clear, against a real registry.
 public class HomePageTests : BunitContext
 {
     private readonly SessionRegistry registry = new(NullLogger<SessionRegistry>.Instance, TimeProvider.System, SessionLimits.Default);
@@ -23,8 +23,11 @@ public class HomePageTests : BunitContext
         (scroll, diff) = JSInterop.SetupPageModules();
     }
 
+    // 14:32 in the page's local time zone (UTC+2).
+    private static readonly DateTimeOffset StartedAt = new(2026, 11, 12, 12, 32, 0, TimeSpan.Zero);
+
     private static Snapshot NewSnapshot(Guid sessionId, string appName = "MyApp", Runtime runtime = Runtime.WebAssembly, params string[] features) => new(
-        ProtocolVersion.Current, sessionId, appName, runtime, DateTimeOffset.UtcNow, 0, 0,
+        ProtocolVersion.Current, sessionId, appName, runtime, StartedAt, 0, 0,
         [.. (features is [] ? ["Counter"] : features).Select(f => new FeatureState(f, $"App.{f}State", "{}"))]);
 
     private static Guid Id(string prefix) => Guid.Parse(prefix + "00000000-0000-0000-0000-000000000000"[prefix.Length..]);
@@ -60,7 +63,7 @@ public class HomePageTests : BunitContext
 
         var page = Render<Home>();
 
-        Assert.Equal("MyApp · WebAssembly · 3f2a", SessionLabel(page));
+        Assert.Equal("MyApp · WebAssembly · 3f2a · started 14:32", SessionLabel(page));
         Assert.Equal("connected", Status(page));
         Assert.Empty(page.Find("[data-test=session]").QuerySelectorAll("select, input, button"));
     }
@@ -75,7 +78,7 @@ public class HomePageTests : BunitContext
         registry.ConnectionClosed("c1");
 
         page.WaitForAssertion(() => Assert.Equal("disconnected", Status(page)));
-        Assert.Equal("MyApp · WebAssembly · 3f2a", SessionLabel(page));
+        Assert.Equal("MyApp · WebAssembly · 3f2a · started 14:32", SessionLabel(page));
         Assert.Equal(["Increment"], Rows(page));
     }
 
@@ -87,7 +90,7 @@ public class HomePageTests : BunitContext
 
         var page = Render<Home>();
 
-        Assert.Equal("Other · Server · bbbb", SessionLabel(page));
+        Assert.Equal("Other · Server · bbbb · started 14:32", SessionLabel(page));
     }
 
     [Fact]
@@ -96,7 +99,7 @@ public class HomePageTests : BunitContext
         var page = Render<Home>();
 
         registry.SnapshotReceived("c1", NewSnapshot(Id("3f2a")));
-        page.WaitForAssertion(() => Assert.Equal("MyApp · WebAssembly · 3f2a", SessionLabel(page)));
+        page.WaitForAssertion(() => Assert.Equal("MyApp · WebAssembly · 3f2a · started 14:32", SessionLabel(page)));
 
         registry.ConnectionClosed("c1");
         page.WaitForAssertion(() => Assert.Equal("disconnected", Status(page)));
@@ -112,11 +115,11 @@ public class HomePageTests : BunitContext
         var page = Render<Home>();
 
         registry.SnapshotReceived("c2", NewSnapshot(Id("bbbb"), "Other"));
-        page.WaitForAssertion(() => Assert.Equal("Other · WebAssembly · bbbb", SessionLabel(page)));
+        page.WaitForAssertion(() => Assert.Equal("Other · WebAssembly · bbbb · started 14:32", SessionLabel(page)));
 
         registry.ConnectionClosed("c2");
         registry.SnapshotReceived("c3", NewSnapshot(Id("cccc")));
-        page.WaitForAssertion(() => Assert.Equal("MyApp · WebAssembly · cccc", SessionLabel(page)));
+        page.WaitForAssertion(() => Assert.Equal("MyApp · WebAssembly · cccc · started 14:32", SessionLabel(page)));
         Assert.Equal("connected", Status(page));
     }
 
@@ -185,7 +188,7 @@ public class HomePageTests : BunitContext
 
         page.WaitForAssertion(() =>
         {
-            Assert.Equal("MyApp · WebAssembly · bbbb", SessionLabel(page));
+            Assert.Equal("MyApp · WebAssembly · bbbb · started 14:32", SessionLabel(page));
             Assert.Equal("Counter", SelectedFeature(page));
         });
     }
@@ -301,7 +304,7 @@ public class HomePageTests : BunitContext
         Assert.Equal("A", SelectedRow(page));
 
         registry.SnapshotReceived("c2", NewSnapshot(Id("bbbb")));
-        page.WaitForAssertion(() => Assert.Equal("MyApp · WebAssembly · bbbb", SessionLabel(page)));
+        page.WaitForAssertion(() => Assert.Equal("MyApp · WebAssembly · bbbb · started 14:32", SessionLabel(page)));
         Assert.Null(SelectedRow(page));
 
         Dispatch("c2", Id("bbbb"), 1, "App.C");
@@ -565,7 +568,7 @@ public class HomePageTests : BunitContext
     }
 
     private static Snapshot Nested(Guid sessionId, string appName, params string[] features) => new(
-        ProtocolVersion.Current, sessionId, appName, Runtime.Server, DateTimeOffset.UtcNow, 0, 0,
+        ProtocolVersion.Current, sessionId, appName, Runtime.Server, StartedAt, 0, 0,
         [.. features.Select(f => new FeatureState(f, $"App.{f}State", """{"a":{"b":{"c":1}}}"""))]);
 
     private static bool Open(IRenderedComponent<Home> page, string path) =>
@@ -594,7 +597,7 @@ public class HomePageTests : BunitContext
         Assert.True(Open(page, "$.a.b"));
 
         registry.SnapshotReceived("c2", Nested(Id("bbbb"), "MyApp", "Counter"));
-        page.WaitForAssertion(() => Assert.Equal("MyApp · Server · bbbb", SessionLabel(page)));
+        page.WaitForAssertion(() => Assert.Equal("MyApp · Server · bbbb · started 14:32", SessionLabel(page)));
         Assert.True(Open(page, "$.a.b"));
     }
 
@@ -647,7 +650,7 @@ public class HomePageTests : BunitContext
         Assert.Equal("Diff", SelectedTab(page));
 
         registry.SnapshotReceived("c2", NewSnapshot(Id("bbbb"), "Other", features: ["Counter"]));
-        page.WaitForAssertion(() => Assert.Equal("Other · WebAssembly · bbbb", SessionLabel(page)));
+        page.WaitForAssertion(() => Assert.Equal("Other · WebAssembly · bbbb · started 14:32", SessionLabel(page)));
         Assert.Equal("Diff", SelectedTab(page));
     }
 
@@ -949,7 +952,7 @@ public class HomePageTests : BunitContext
 
         page.Find("[data-test=clear-confirm]").Click();
         Assert.Empty(page.FindAll("[data-test=clear-prompt]"));
-        Assert.Equal("MyApp · WebAssembly · aaaa", SessionLabel(page));
+        Assert.Equal("MyApp · WebAssembly · aaaa · started 14:32", SessionLabel(page));
         Assert.NotNull(page.Find("[data-test=no-actions]"));
         var state = page.Find("[role=tabpanel]").TextContent;
         Assert.Contains("· current", state);
@@ -1050,7 +1053,7 @@ public class HomePageTests : BunitContext
         registry.SnapshotReceived("c2", NewSnapshot(Id("bbbb"), "Other"));
         Dispatch("c2", Id("bbbb"), 1, "App.Increment", "Counter");
 
-        page.WaitForAssertion(() => Assert.Equal("Other · WebAssembly · bbbb", SessionLabel(page)));
+        page.WaitForAssertion(() => Assert.Equal("Other · WebAssembly · bbbb · started 14:32", SessionLabel(page)));
         Assert.Empty(page.FindAll("[data-test=clear-prompt]"));
     }
 
@@ -1064,7 +1067,7 @@ public class HomePageTests : BunitContext
 
         registry.SnapshotReceived("c2", NewSnapshot(Id("bbbb")));
 
-        page.WaitForAssertion(() => Assert.Equal("MyApp · WebAssembly · bbbb", SessionLabel(page)));
+        page.WaitForAssertion(() => Assert.Equal("MyApp · WebAssembly · bbbb · started 14:32", SessionLabel(page)));
         Assert.Empty(page.FindAll("[data-test=clear-prompt]"));
     }
 

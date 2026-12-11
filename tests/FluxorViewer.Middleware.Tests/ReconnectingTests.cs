@@ -4,7 +4,7 @@ using static FluxorViewer.Middleware.Tests.CounterJson;
 
 namespace FluxorViewer.Middleware.Tests;
 
-// MW-6: buffer while offline, reconnect, and resync (ADR 0005).
+// MW-6: buffer while offline, reconnect, and resync (ADR 0005). UI-16: a reconnect keeps the Session start.
 public class ReconnectingTests
 {
     [Fact]
@@ -179,6 +179,20 @@ public class ReconnectingTests
         Assert.Equal(start.SessionId, resync.SessionId);
         Assert.Equal(1, resync.LastSequence);
         await first.Disposed.WaitAsync(Wait.Timeout, Wait.CancellationToken);
+    }
+
+    [Fact]
+    public async Task A_reconnecting_Session_sends_the_same_Session_start()
+    {
+        await using var harness = new Harness();
+        var (first, start) = await harness.StartConnected();
+        harness.Time.Advance(TimeSpan.FromMinutes(5));
+
+        first.Close();
+        await harness.AdvanceUntil(() => harness.Viewer.Connections.Count == 2);
+
+        var resync = Assert.IsType<Snapshot>(await harness.Viewer.Connections.Last().FirstMessage.WaitAsync(Wait.Timeout, Wait.CancellationToken));
+        Assert.Equal(start.StartedAt, resync.StartedAt);
     }
 
     [Fact]

@@ -1,11 +1,14 @@
-@* The toolbar's read-only label for the Session the Viewer holds, with its status dot (UI-15: one Session, no picker). *@
+@* The toolbar's read-only label for the Session the Viewer holds, with its status dot (UI-15: one Session, no picker)
+   and its Session start (UI-16). *@
+@inject TimeProvider Time
 <div class="flex items-center gap-2" data-test="session">
     <span class="toolbar-label">Session</span>
     @{ var connected = Session.Status == SessionStatus.Connected; }
     <span class="status-dot @(connected ? "bg-green-500" : "bg-zinc-400")"
           data-test="status-dot" data-status="@(connected ? "connected" : "disconnected")"
           title="@(connected ? "Connected" : "Disconnected")"></span>
-    <span data-test="session-label">@Session.AppName · @Session.Runtime · @Session.ShortId</span>
+    @{ var started = TimeZoneInfo.ConvertTime(Session.StartedAt, Time.LocalTimeZone); }
+    <span data-test="session-label">@Session.AppName · @Session.Runtime · @Session.ShortId · started <span data-test="session-start" title="@started.ToString("yyyy-MM-dd HH:mm:ss zzz")">@started.ToString("HH:mm")</span></span>
 </div>
 
 @code {
