@@ -188,7 +188,7 @@ The content root is the app's own directory, not the current one: an installed t
 
 ### Packaging (PK-4)
 
-`tools/pack.sh` packs the Viewer as the `fluxor-viewer` tool (package ID and command) into `artifacts/packages/`, with the same version as Middleware and Protocol. It's meant to be built from source on the developer's own machine and installed from that folder, so nothing is downloaded and run; the build uses the machine's configured NuGet and npm sources, and runs on Windows in Git Bash (`.gitattributes` keeps `*.sh` LF). `tools/check-tool.sh` installs the last packed tool into a temporary folder, runs `--help`, starts it and checks the page and the files it loads are served and not empty; CI runs it after packing. Publishing to nuget.org is PK-6.
+`tools/pack.sh` packs the Viewer as the `fluxor-viewer` tool (package ID and command) into `artifacts/packages/`, with the same version as Middleware and Protocol. It's meant to be built from source on the developer's own machine and installed from that folder, so nothing is downloaded and run; the build uses the machine's configured NuGet and npm sources, and runs on Windows in Git Bash (`.gitattributes` keeps `*.sh` LF); `tools/pack.ps1` does the same from PowerShell. `tools/check-tool.sh` installs the last packed tool into a temporary folder, runs `--help`, starts it and checks the page and the files it loads are served and not empty; CI runs it after packing. Publishing to nuget.org is PK-6.
 
 ## InteractiveAuto notes
 
