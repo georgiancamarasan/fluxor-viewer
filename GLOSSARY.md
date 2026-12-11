@@ -17,16 +17,12 @@ Whether the Viewer currently has a connection for a Session: *connected* or *dis
 _Avoid_: Live, online, active, dead
 
 **Clear**:
-The developer discarding a Session's history. A disconnected Session is removed; a connected Session keeps its current Feature states as the new starting point and goes on recording. The developer can also Clear every disconnected Session at once, from every Host app, which leaves connected Sessions untouched.
+The developer discarding a Session's history. A disconnected Session is removed; a connected Session keeps its current Feature states as the new starting point and goes on recording.
 _Avoid_: Reset, delete, purge
 
-**Forget**:
-The Viewer removing a disconnected Session by itself, the one that disconnected longest ago, to keep the number of disconnected Sessions within its limit; unlike Clear, the developer didn't ask. A forgotten Session that reconnects comes back as a new Session.
-_Avoid_: Evict, expire, prune, garbage-collect, delete, purge
-
-**Disconnected Session limit**:
-The most disconnected Sessions the Viewer keeps; when another Session disconnects past it, the Viewer forgets one. Connected Sessions don't count towards it and are never forgotten.
-_Avoid_: Session cap, max sessions, retention
+**Replace**:
+The Viewer dropping the Session it holds for a newer one, when a Snapshot arrives from a Session it hasn't seen, whether the old Session is connected or not. A replaced Session is ignored from then on, even if it reconnects.
+_Avoid_: Supersede, take over, evict, switch
 
 **Runtime**:
 Where a Session's store executes: on the server (in a Blazor Server circuit) or in the browser (WebAssembly).
@@ -89,5 +85,5 @@ The Viewer keeping the newest Action the developer can see selected as Actions a
 _Avoid_: Auto-scroll, tail, live mode
 
 **Viewer**:
-The standalone application that receives Sessions and lets the developer inspect their Actions and Feature states.
+The standalone application that receives Sessions and lets the developer inspect their Actions and Feature states; it holds one Session at a time, the newest, which stays after it disconnects until it's Cleared or Replaced.
 _Avoid_: Server, dashboard, DevTools
